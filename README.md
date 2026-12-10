@@ -8,6 +8,7 @@ A standalone 3D garden game built on Cloud House: the floating island, the house
 3. **Planting level** (first time, and whenever you plant a new Sprout):
    pick a seed → pick a Vitamix sprouter → dig with the shovel (tap the grass; soil sound, dirt clods fly, bounce and heap up) → the seed drops in → shake the Vitamix packet side to side → touch and hold the clouds to suck up cloud water → touch and hold the seed to water it.
 4. **Sprout cutscene**: the mound trembles, a shoot pushes out and unfurls, then pops into your Sprout.
+5. **Welcome**: a winning tune plays with confetti of flowers and leaves, the Sprout faces you and dances to say hello, then you keep its generated name, roll a new one, or type your own.
 
 ## Run it
 Static site, no build step. Serve the `src` folder:

@@ -26,7 +26,7 @@ export const CLIP_INFO = {
 };
 export const WALK_STRIDE = 0.36;          // model units travelled per Walk cycle (two steps)
 export const CAST_RELEASE = 0.868;        // s into Cast when the line leaves the rod
-export const BEHAVIORS = ['auto', 'idle', 'wander', 'sleep', 'fish', 'cheer', 'shiver', 'relax', 'home', 'roof', 'grill', 'water', 'clouds'];
+export const BEHAVIORS = ['auto', 'idle', 'wander', 'sleep', 'fish', 'cheer', 'shiver', 'relax', 'home', 'roof', 'grill', 'water', 'clouds', 'dance'];
 // Dec 2026: home (goes inside, peeks out of the window, sleeps there at night), roof (climbs up and sits on the ridge),
 // grill (fishes a cloud fish and grills it in front of the house), water (drinks / splashes at the spring), clouds
 // (hops down onto the cloud sea, explores, floats back up in the swim ring)
@@ -888,7 +888,7 @@ export function createCreature(scene, islandRoot, opts = {}) {
   function locomotion(dt) {
     if (freeOn) {   // scripted motion (house / roof / clouds): the task moves pos itself; only the heading spring runs here
       if (desiredHeading != null) { const err = wrapAngle(desiredHeading - heading), k = 38; angVel += (k * err - 2 * Math.sqrt(k) * angVel) * dt; angVel = Math.max(-3.2, Math.min(3.2, angVel)); heading = wrapAngle(heading + angVel * dt); }
-      groundY = pos.y; root.position.copy(pos); root.rotation.set(0, heading, 0); return;
+      groundY = pos.y; root.position.copy(pos); root.position.y += danceY; root.rotation.set(0, heading + danceSpin, 0); return;
     }
     const wWalk = weightOf('Walk');
     const ts = actions.Walk.getEffectiveTimeScale();
@@ -926,7 +926,7 @@ export function createCreature(scene, islandRoot, opts = {}) {
     const gy = sampleGround(pos.x, pos.z);
     groundY = groundY == null ? gy : groundY + (gy - groundY) * (1 - Math.exp(-dt * 22));
     pos.y = groundY;
-    root.position.copy(pos); root.rotation.set(0, heading, 0);
+    root.position.copy(pos); root.position.y += danceY; root.rotation.set(0, heading + danceSpin, 0);
   }
   const remaining = () => {
     if (!path) return 0;
@@ -1454,6 +1454,27 @@ export function createCreature(scene, islandRoot, opts = {}) {
     if (manual) { while (!stopRequested(tok)) yield; }
     else yield* wait(1);
   }
+  // a little welcome dance facing the player: sway, hop, twirl, sway, big hop (about 5.5 s), then Idle
+  function* danceTask(tok, manual) {
+    const k = o.scale / 0.42, face = o.danceFace;
+    if (face != null) { const h0 = heading, d = wrapAngle(face - h0); let t = 0; while (t < 0.45) { t += yield; heading = h0 + d * easeInOut(clamp01(t / 0.45)); } heading = face; desiredHeading = face; }
+    emitVoice('greet'); play('Cheer', { fade: 0.2, phase: 0 });
+    const beats = [['sway', 1.2], ['hop', 0.9], ['twirl', 1.0], ['sway', 1.0], ['bighop', 1.1]];
+    for (const [m, dur] of beats) {
+      let t = 0;
+      while (t < dur) {
+        if (stopRequested(tok)) { danceY = 0; danceSpin = 0; return; }
+        t += yield; const u = clamp01(t / dur);
+        if (m === 'sway') { danceSpin = 0.45 * Math.sin(u * Math.PI * 4); danceY = 0.012 * k * Math.abs(Math.sin(u * Math.PI * 4)); }
+        else if (m === 'hop') { danceSpin = 0; danceY = 0.07 * k * Math.abs(Math.sin(u * Math.PI * 2)); }
+        else if (m === 'twirl') { danceSpin = Math.PI * 2 * easeInOut(u); danceY = 0.04 * k * Math.sin(u * Math.PI); }
+        else { danceSpin = 0; danceY = 0.14 * k * Math.sin(u * Math.PI); }
+      }
+      if (m === 'twirl') emitVoice('cheer');
+    }
+    danceY = 0; danceSpin = 0; play('Idle', { fade: 0.35 });
+    if (manual) { while (!stopRequested(tok)) yield; }
+  }
   function* shiverTask(tok, manual) {
     play('Shiver', { fade: 0.3 }); yield* wait(manual ? Infinity : rr(3, 6), tok); play('Idle', { fade: 0.35 }); yield* wait(0.4);
   }
@@ -1776,6 +1797,7 @@ export function createCreature(scene, islandRoot, opts = {}) {
   }
   // ---- planting: seed drops, wiggles, dirt puff, then the Grow clip pops him up
   let spawnReq = null, hidden = false, grownResolve = null;
+  let danceY = 0, danceSpin = 0;   // Cloud Garden intro dance: extra hop + twirl on top of the normal pose
   const puffs = [], own = { seedGeo: null, puffGeo: null };
   function spawnPoint(x, z) {
     let best = null, bd = 1e9;
@@ -1874,11 +1896,12 @@ export function createCreature(scene, islandRoot, opts = {}) {
       else if (b === 'water') yield* waterTask(tok, manual);
       else if (b === 'clouds') yield* cloudsTask(tok, manual);
       else if (b === 'cheer') yield* cheerTask(tok, manual);
+      else if (b === 'dance') yield* danceTask(tok, manual);
       else if (b === 'shiver') yield* shiverTask(tok, manual);
       else if (b === 'relax') yield* relaxTask(tok, manual);
       else yield* idleTask(tok, 2);
       } catch (e) { if (e !== STOP) throw e; }
-      curTok = null;
+      curTok = null; danceY = 0; danceSpin = 0;
       if (freeOn || away || clipOn || carry || onGrill) yield* recover();   // never leave him inside, on the roof or on a cloud
       releaseClaim();
       if (!manual && !stopRequested(tok)) { taskName = 'idle'; yield* idleTask(tok, rr(1.0, 3.0) / (custom ? PERS.restless : 1)); }
@@ -2115,7 +2138,7 @@ export function createCreature(scene, islandRoot, opts = {}) {
     return new Promise((resolve) => { spawnReq = { x: a ? a[0] : null, z: a ? a[1] : null, heading: opt.heading, resolve }; if (loaded) desiredToken++; });
   }
   Object.assign(api, {
-    update, setBehavior, dispose, setDebug, setHeadwear, setFootIK: (on) => { o.footIK = !!on; },
+    update, setBehavior, dispose, setDebug, setHeadwear, dance: (faceAngle = null) => { o.danceFace = faceAngle; if (desired === 'dance') desiredToken++; else setBehavior('dance'); }, setFootIK: (on) => { o.footIK = !!on; },
     spawnFromSeed: spawnFromSeedM, attach, detach, setBackProp,
     getSocket: (slot) => sockets[slot] || null, getAttached: (slot) => slotObj[slot] || null,
     getVariant: () => (V ? { ...o.variant } : null), get personality() { return { ...PERS }; },

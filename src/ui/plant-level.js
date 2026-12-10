@@ -68,6 +68,13 @@ function createSfx() {
     rumble() { const t = now(); if (!ac) return; nz(t, 1.2, { f: 220, g: 0.5, a: 0.3 }); tone(t, 60, 1.2, { g: 0.2, f2: 90 }); },
     pop() { const t = now(); if (!ac) return; tone(t, 300, 0.25, { g: 0.3, f2: 1200 }); nz(t, 0.2, { type: 'highpass', f: 1500, g: 0.2 }); },
     fanfare() { const t = now(); if (!ac) return; [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.12, f, 0.45, { g: 0.14, type: 'triangle' })); },
+    // the winning tune: a bright little melody over bouncy chords, ending on a big major chord with a sparkle
+    win() { const t = now(); if (!ac) return;
+      const mel = [[784, 0, .14], [988, .15, .14], [1175, .3, .14], [1568, .45, .3], [1319, .8, .14], [1568, .95, .5], [1760, 1.5, .14], [1568, 1.65, .14], [1319, 1.8, .14], [1568, 1.95, .9]];
+      mel.forEach(([f, d, l]) => { tone(t + d, f, l + 0.12, { g: 0.13, type: 'triangle' }); tone(t + d, f * 2, l, { g: 0.03 }); });
+      [[0, [262, 330, 392]], [.6, [294, 370, 440]], [1.2, [330, 415, 494]], [1.95, [262, 330, 392, 523]]].forEach(([d, ch]) => ch.forEach((f) => tone(t + d, f, d > 1.9 ? 1.4 : 0.5, { g: 0.06, type: 'sine' })));
+      [0, .3, .6, .9, 1.2, 1.5, 1.8].forEach((d) => { tone(t + d, 110, 0.16, { g: 0.18, f2: 55 }); nz(t + d + 0.15, 0.05, { type: 'highpass', f: 6000, g: 0.05, a: 0.002 }); });
+      [2093, 2637, 3136, 4186].forEach((f, i) => tone(t + 2.0 + i * 0.06, f, 0.6, { g: 0.04, type: 'triangle' })); },
   };
 }
 
@@ -107,6 +114,14 @@ const CSS = `
 @keyframes plspin{to{transform:rotate(360deg)}}
 #pl .pl-toast{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%) scale(.8);opacity:0;font-size:30px;font-weight:900;color:#fff;text-shadow:0 3px 0 #4fc493,0 6px 20px rgba(40,90,60,.4);transition:all .35s;pointer-events:none;white-space:nowrap}
 #pl .pl-toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#pl .pl-confetti{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pl .pl-hi{margin:-4px 0 8px}
+#pl .pl-bubble{display:inline-block;position:relative;padding:10px 16px;border-radius:20px;background:linear-gradient(135deg,#fff7c2,#ffe2f0);font-size:22px;font-weight:900;color:#3b3355;box-shadow:0 4px 0 rgba(60,40,90,.08);animation:plbub .5s cubic-bezier(.2,1.6,.4,1) both}
+#pl .pl-bubble b{color:#e0558f}
+@keyframes plbub{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+#pl .pl-name{display:flex;gap:8px;margin-top:12px}
+#pl .pl-in{flex:1;min-width:0;font:inherit;font-size:17px;font-weight:800;color:#3b3355;padding:10px 14px;min-height:44px;border-radius:14px;border:2px solid rgba(80,60,120,.15);background:#fff}
+#pl .pl-in:focus{outline:none;border-color:#8fe14b;box-shadow:0 0 0 3px rgba(143,225,75,.3)}
 body.pl-on #menuBtn,body.pl-on #recenterBtn,body.pl-on #houseBtn,body.pl-on #sproutViewBtn,body.pl-on #hint,body.pl-on #sgBtn,body.pl-on #sgPanel,body.pl-on .fps-chip{visibility:hidden!important}
 @media (max-width:640px){#pl .pl-steps span{padding:5px 8px;font-size:12px}#pl h3{font-size:19px}#pl .pl-can{top:calc(56px + env(safe-area-inset-top));width:78px}#pl .pl-can .tank{height:78px}}
 @media (prefers-reduced-motion:reduce){#pl .pl-ring{animation:none}}
@@ -269,6 +284,7 @@ export function createPlantLevel(ctx) {
     else if (b.dataset.a === 'quit') end(false);
     else if (b.dataset.a === 'shop') { end(false); game.setOpen(true); }
     else if (b.dataset.a === 'finish') finish();
+    else if (b.dataset.a === 'roll') { const n = genName(L.seed); const inp = card.querySelector('.pl-in'); if (inp) inp.value = n; const nm = card.querySelector('.pl-nm'); if (nm) nm.textContent = n; sfx.sparkle(); }
   });
 
   // ---------------------------------------------------------------- pointer play
@@ -437,12 +453,59 @@ export function createPlantLevel(ctx) {
     const grown = sp.creature && sp.creature.grown ? sp.creature.grown : Promise.resolve();
     await Promise.race([grown, new Promise((r) => setTimeout(r, 4000))]);
     if (!L || L !== run) return;
-    sfx.fanfare();
+    // win: tune + confetti of flowers and leaves, then the Sprout dances to say hello, then it gets its name
+    sfx.win(); confetti(); say('It sprouted!', 2200);
+    const c = sp.creature;
+    if (c && c.dance) { const isl = getIsland(), cam = isl.worldToLocal(camera.position.clone()), st0 = c.getState();
+      try { c.dance(Math.atan2(cam.x - st0.x, cam.z - st0.z)); } catch (e) {} }
+    await new Promise((r) => setTimeout(r, 2600));
+    if (!L || L !== run) return;
+    run.name = genName(run.seed);
     const el = ELEMENTS[run.seed];
-    setCard(`<h3>Say hi to ${esc(sp.name)}!</h3><p>A ${esc(el.element)} Sprout, class ${esc(el.cls)}. It likes ${esc(el.likes)}. Keep it fed, watered and happy in the Garden.</p>
-      <div class="pl-row"><button class="pl-btn go" data-a="finish">Let's play</button></div>`);
+    setCard(`<div class="pl-hi"><span class="pl-bubble">Hi! I'm <b class="pl-nm">${esc(run.name)}</b>!</span></div>
+      <p>Your new ${esc(el.element)} Sprout (${esc(el.cls)}) likes ${esc(el.likes)}. Keep this name, roll a new one, or type your own.</p>
+      <div class="pl-name"><input class="pl-in" maxlength="24" value="${esc(run.name)}" aria-label="Sprout name" autocomplete="off" enterkeyhint="done"><button class="pl-btn" data-a="roll" aria-label="New name">🎲 New name</button></div>
+      <div class="pl-row"><button class="pl-btn go" data-a="finish">That's my name!</button></div>`);
+    const inp = card.querySelector('.pl-in');
+    inp.addEventListener('input', () => { const v = inp.value.trim(); card.querySelector('.pl-nm').textContent = v || '…'; });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(); } });
   }
-  function finish() { const sp = L && L.sp; end(true, sp); }
+  // element-flavoured cute names: a start + an ending, e.g. Cinderpip, Mossbelle, Glimmerdoo
+  const NAME_A = { moss: ['Moss', 'Fern', 'Clover', 'Sprig', 'Bramble', 'Pip', 'Juniper', 'Twig'], ember: ['Cinder', 'Ember', 'Blaze', 'Sizzle', 'Spark', 'Toasty', 'Flick', 'Ash'],
+    glow: ['Glimmer', 'Lumi', 'Twinkle', 'Shroom', 'Dazzle', 'Nova', 'Beam', 'Fizz'], pearl: ['Petal', 'Rosie', 'Blossom', 'Lily', 'Peony', 'Daisy', 'Posy', 'Pearl'],
+    frost: ['Frost', 'Flurry', 'Snowy', 'Icicle', 'Brr', 'Hail', 'Nippy', 'Crystal'] };
+  const NAME_B = ['pip', 'bell', 'doo', 'kin', 'bop', 'sy', 'puff', 'bean', 'boo', 'let', 'ette', 'wink', 'nub', 'loo'];
+  function genName(seed) { const a = NAME_A[seed] || NAME_A.moss; let n = '';
+    for (let i = 0; i < 6; i++) { n = a[(Math.random() * a.length) | 0] + NAME_B[(Math.random() * NAME_B.length) | 0]; if (!garden.list.some((s) => s.name === n)) break; } return n; }
+  // confetti: flowers and leaves bursting from both lower corners and drifting down (2D canvas over the scene)
+  function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cv = document.createElement('canvas'); cv.className = 'pl-confetti'; root.appendChild(cv);
+    const dpr = Math.min(2, devicePixelRatio || 1), W = innerWidth, H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+    const PET = ['#ff9ec7', '#ffd24d', '#a9c8ff', '#c9a7ff', '#ffffff', '#ffb38a'], LEAF = ['#7cc84a', '#8fe14b', '#5aa83a', '#a6e36b'];
+    const P = []; const N = W < 640 ? 90 : 150;
+    for (let i = 0; i < N; i++) { const side = i % 3, sz = 7 + Math.random() * 9;
+      const x = side === 2 ? Math.random() * W : side ? W + 10 : -10, y = side === 2 ? -20 - Math.random() * H * 0.5 : H * (0.65 + Math.random() * 0.2);
+      const a = side === 2 ? Math.PI / 2 : side ? -Math.PI / 2 - 0.35 - Math.random() * 0.6 : -Math.PI / 2 + 0.35 + Math.random() * 0.6, sp = side === 2 ? 40 : 650 + Math.random() * 500;
+      P.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: Math.random() * 6, vr: (Math.random() - 0.5) * 8, s: sz, ph: Math.random() * 6,
+        leaf: Math.random() < 0.4, c: Math.random() < 0.4 ? LEAF[(Math.random() * LEAF.length) | 0] : PET[(Math.random() * PET.length) | 0], delay: side === 2 ? Math.random() * 0.8 : Math.random() * 0.25 }); }
+    let last = performance.now(), age = 0;
+    (function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; age += dt; g.clearRect(0, 0, W, H);
+      const fade = age > 4.2 ? Math.max(0, 1 - (age - 4.2) / 0.8) : 1; g.globalAlpha = fade;
+      for (const p of P) { if (age < p.delay) continue;
+        p.vy += 520 * dt; p.vx *= Math.pow(0.18, dt); p.vy = Math.min(p.vy, 90 + p.s * 4); if (p.vy > 0) p.vy *= Math.pow(0.4, dt);
+        p.x += (p.vx + Math.sin(age * 2.2 + p.ph) * 40) * dt; p.y += p.vy * dt; p.r += p.vr * dt;
+        g.save(); g.translate(p.x, p.y); g.rotate(p.r); g.scale(1, 0.55 + 0.45 * Math.abs(Math.cos(age * 3 + p.ph)));
+        if (p.leaf) { g.fillStyle = p.c; g.beginPath(); g.ellipse(0, 0, p.s, p.s * 0.45, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = 'rgba(40,90,30,.45)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(-p.s * 0.9, 0); g.lineTo(p.s * 0.9, 0); g.stroke(); }
+        else { g.fillStyle = p.c; for (let k = 0; k < 5; k++) { const a = k * 1.2566; g.beginPath(); g.arc(Math.cos(a) * p.s * 0.45, Math.sin(a) * p.s * 0.45, p.s * 0.42, 0, Math.PI * 2); g.fill(); }
+          g.fillStyle = p.c === '#ffd24d' ? '#ff9a3d' : '#ffd24d'; g.beginPath(); g.arc(0, 0, p.s * 0.28, 0, Math.PI * 2); g.fill(); }
+        g.restore(); }
+      if (age < 5 && cv.isConnected) requestAnimationFrame(frame); else cv.remove(); })(last);
+  }
+  function finish() { const sp = L && L.sp; const inp = card.querySelector('.pl-in');
+    if (sp && inp) { const v = inp.value.trim(); if (v) garden.rename(sp, v); }
+    if (sp && sp.creature) try { sp.creature.setBehavior(garden.behavior || 'auto'); } catch (e) {}
+    end(true, sp); }
 
   // ---------------------------------------------------------------- start / end
   function start({ intro = false } = {}) {

@@ -85,6 +85,7 @@ export function createGarden({ scene, islandObj, loader, getHours, getWeather, e
   let restoring = false;
   async function restore() { restoring = true; try { await restoreInner(); } finally { restoring = false; } }
   async function restoreInner() { const saved = store.load().slice(0, max); for (const s of saved) if (SEEDS[s.seed] && VITAS[s.vita]) await plant(s.seed, s.vita, { start: Number.isFinite(s.x) && Number.isFinite(s.z) ? [s.x, s.z] : null, animate: false, key: typeof s.key === 'string' ? s.key : null, nick: typeof s.nick === 'string' ? s.nick.slice(0, 24) : null }); }
-  return { list, plant, remove, update, restore, setBehavior, get restoring() { return restoring; }, discovered, max, mode: 'native', get behavior() { return behavior; },
+  function rename(sp, name) { const n = String(name || '').trim().slice(0, 24); if (!sp || sp.removed || !n) return false; sp.nick = n; sp.name = n; store.save(); onChange(); return true; }
+  return { list, plant, remove, update, restore, setBehavior, rename, get restoring() { return restoring; }, discovered, max, mode: 'native', get behavior() { return behavior; },
     clearAll() { for (const s of [...list]) remove(s.id); } };
 }
