@@ -14,6 +14,7 @@
 // spins / tilts / jiggles the island, the creature, his shadow blob, the fishing line, bobber and bubbles move with it.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadModelAsync } from '../ui/gltf-json.js';
 
 const HERE = new URL('./', import.meta.url);
 
@@ -288,7 +289,7 @@ function acquireAsset(url, loader) {
   let a = ASSETS.get(url);
   if (!a) {
     a = { refs: 0, gltf: null, shared: new Set(), dead: false };
-    a.promise = (loader || new GLTFLoader()).loadAsync(url).then((g) => {
+    a.promise = loadModelAsync(loader || new GLTFLoader(), url).then((g) => {
       a.gltf = g;
       g.scene.traverse((n) => {
         if (n.geometry) a.shared.add(n.geometry);

@@ -304,6 +304,7 @@ import { createGardenGame } from './ui/garden-game.js';
 import { createSproutView } from './ui/sprout-view.js';
 import { createVoiceSystem, attachVoiceToggle } from './creature/voice.js';
 import { preloadCreature } from './creature/creature.js';
+import { loadModel } from './ui/gltf-json.js';
 import { createPlantLevel } from './ui/plant-level.js';
 import { FluidSim, IslandCollider } from './fluid/fluid-core.js';
 import { FluidRenderer, FluidPass } from './fluid/fluid-render.js';
@@ -418,7 +419,7 @@ const launcher = (() => {
 const hud = document.getElementById('hud');
 const loader = new GLTFLoader();
 let creature = null;
-loader.load('./floating_island.gltf', async (gltf) => {
+loadModel(loader, './floating_island.gltf', async (gltf) => {
   const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
   islandObj = root.getObjectByName('Island');   // identity in the glTF scene; physics moves this node, not root
   root.traverse(o => { if (o.isMesh && o.material?.map) o.material.map.anisotropy = 4; });
