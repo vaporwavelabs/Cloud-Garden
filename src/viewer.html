@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Floating Island – 3D viewer</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;background:#e6c9d6}
+  canvas{display:block}
+  #ui{position:fixed;left:12px;bottom:12px;display:flex;gap:8px;align-items:center;color:#5b3b4a;font-size:13px;flex-wrap:wrap}
+  button{border:0;border-radius:999px;padding:7px 14px;background:#fff8;color:#5b3b4a;cursor:pointer;backdrop-filter:blur(4px)}
+  button:hover{background:#fffc}
+  #msg{position:fixed;top:12px;left:12px;color:#5b3b4a;font-size:13px;background:#fff7;padding:6px 10px;border-radius:8px;transition:opacity .6s}
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="msg">Loading floating_island.glb…</div>
+<div id="ui"><button id="spin">Auto-spin: off</button><button id="reset">Reset view</button><span>Drag to spin · scroll to zoom · right-drag to pan</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ---- Renderer: sRGB output, no tone curve = same as Blender's "Standard" view transform used for render.png
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 400);
+const HOME_POS = new THREE.Vector3(-0.124, 4.48, 11.985);   // Blender camera (Z-up) converted to Y-up
+const HOME_TARGET = new THREE.Vector3(-0.124, 1.48, -0.04);
+camera.position.copy(HOME_POS);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(HOME_TARGET); controls.enableDamping = true;
+controls.minDistance = 3; controls.maxDistance = 40; controls.update();
+
+// ---- Sky: the same gradient + sun glow + left haze as the Blender world, as an equirect env/background
+const srgb2lin = c => Math.pow(c / 255, 2.2), lin2srgb = c => Math.round(255 * Math.pow(Math.min(1, Math.max(0, c)), 1 / 2.2));
+const STOPS = [[-0.6,[250,214,170]],[-0.30,[244,204,152]],[-0.233,[252,231,188]],[-0.17,[248,220,198]],[-0.129,[240,204,200]],[-0.028,[230,198,214]],[0.07,[220,188,212]],[0.5,[206,176,212]]]
+  .map(([z, c]) => [z, c.map(srgb2lin)]);
+function ramp(z) {
+  if (z <= STOPS[0][0]) return STOPS[0][1];
+  for (let i = 0; i < STOPS.length - 1; i++) {
+    const [z0, c0] = STOPS[i], [z1, c1] = STOPS[i + 1];
+    if (z <= z1) { const t = (z - z0) / (z1 - z0); return c0.map((v, k) => v + (c1[k] - v) * t); }
+  }
+  return STOPS[STOPS.length - 1][1];
+}
+// camera-pixel ray -> Blender world direction (camera pitched 14 deg down, vertical FOV 36)
+function pixelRay(px, py) {
+  const T = Math.tan(THREE.MathUtils.degToRad(18));
+  let x = (px - 343.5) / 512 * T, y = -(py - 512) / 512 * T, z = -1;
+  const th = 1.3264503479; // camera rotation X
+  const y2 = y * Math.cos(th) - z * Math.sin(th), z2 = y * Math.sin(th) + z * Math.cos(th);
+  const l = Math.hypot(x, y2, z2); return [x / l, y2 / l, z2 / l];
+}
+const SUN = pixelRay(684, 588), HAZE = pixelRay(0, 330);
+const SUNC = [255, 252, 232].map(srgb2lin), HAZEC = [250, 212, 180].map(srgb2lin);
+function skyColor(b) { // b = Blender direction (x,y,z)
+  let c = ramp(b[2]);
+  const ds = Math.max(0, b[0]*SUN[0] + b[1]*SUN[1] + b[2]*SUN[2]);
+  const fs = Math.min(1, Math.pow(ds, 14) * 0.32 + Math.pow(ds, 45));
+  c = c.map((v, k) => v + (SUNC[k] - v) * fs);
+  const dh = Math.max(0, b[0]*HAZE[0] + b[1]*HAZE[1] + b[2]*HAZE[2]);
+  const fh = Math.pow(dh, 30) * 0.45;
+  return c.map((v, k) => v + (HAZEC[k] - v) * fh);
+}
+const SW = 1024, SH = 512, cv = document.createElement('canvas'); cv.width = SW; cv.height = SH;
+const ctx = cv.getContext('2d'), img = ctx.createImageData(SW, SH);
+for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) {
+  const u = (i + 0.5) / SW, v = 1 - (j + 0.5) / SH;
+  const ph = (u - 0.5) * 2 * Math.PI, th = (v - 0.5) * Math.PI;
+  const tx = Math.cos(th) * Math.cos(ph), ty = Math.sin(th), tz = Math.cos(th) * Math.sin(ph);
+  const c = skyColor([tx, -tz, ty]); const o = (j * SW + i) * 4;
+  img.data[o] = lin2srgb(c[0]); img.data[o + 1] = lin2srgb(c[1]); img.data[o + 2] = lin2srgb(c[2]); img.data[o + 3] = 255;
+}
+ctx.putImageData(img, 0, 0);
+const skyTex = new THREE.CanvasTexture(cv);
+skyTex.mapping = THREE.EquirectangularReflectionMapping; skyTex.colorSpace = THREE.SRGBColorSpace;
+scene.background = skyTex;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+scene.environmentIntensity = 0.33;   // = Blender world strength for lighting rays
+
+// ---- Lights converted from the Blender scene (sun key, front fill, right rim); colors are linear like Blender's
+const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+const sun = new THREE.DirectionalLight(lin(1.0, 0.78, 0.56), 3.8);
+sun.position.set(0.85, 0.42, -0.25).multiplyScalar(14);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 40 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(lin(0.95, 0.9, 1.0), 1.1); fill.position.set(-3, 6.5, 10.5); scene.add(fill);
+const rim = new THREE.DirectionalLight(lin(1.0, 0.8, 0.6), 1.6); rim.position.set(9, 3, -5); scene.add(rim);
+
+// ---- soft glow sprite for lanterns / windows
+function glowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,214,150,0.85)'); gr.addColorStop(0.35, 'rgba(255,180,100,0.35)'); gr.addColorStop(1, 'rgba(255,160,80,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const glowMat = new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+
+const msg = document.getElementById('msg');
+new GLTFLoader().load('./floating_island.glb', (gltf) => {
+  const root = gltf.scene;
+  scene.add(root); root.updateMatrixWorld(true);
+  let tris = 0, meshes = 0; const names = [];
+  root.traverse((o) => {
+    if (o.name) names.push(o.name);
+    if (!o.isMesh) return;
+    meshes++;
+    tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    const nm = o.name + ' ' + (o.parent ? o.parent.name : '');
+    const isCloud = /Cloud_/.test(nm), isSky = /Lantern_|Bird_/.test(nm);
+    o.castShadow = !isCloud && !isSky; o.receiveShadow = !isSky;
+    const m = o.material;
+    if (m && m.map) m.map.anisotropy = 8;
+    if (/Waterfall/.test(nm) && m) { m.transparent = true; m.opacity = 0.92; }
+    if (/Lantern_/.test(nm)) {
+      const s = new THREE.Sprite(glowMat); const wp = new THREE.Vector3(), ws = new THREE.Vector3();
+      o.getWorldPosition(wp); o.getWorldScale(ws);
+      s.position.copy(wp); s.scale.setScalar(Math.max(ws.x, ws.y, ws.z) * 6); scene.add(s);
+    }
+  });
+  window.__island = { meshes, tris, names };
+  msg.textContent = `Loaded · ${meshes} meshes · ${Math.round(tris).toLocaleString()} triangles`;
+  setTimeout(() => msg.style.opacity = 0.35, 3000);
+  window.__loaded = true;
+}, undefined, (err) => { msg.textContent = 'Failed to load GLB: ' + err; console.error(err); });
+
+const spinBtn = document.getElementById('spin');
+spinBtn.onclick = () => { controls.autoRotate = !controls.autoRotate; spinBtn.textContent = 'Auto-spin: ' + (controls.autoRotate ? 'on' : 'off'); };
+controls.autoRotateSpeed = 1.5;
+document.getElementById('reset').onclick = () => { camera.position.copy(HOME_POS); controls.target.copy(HOME_TARGET); controls.update(); };
+// soft-glow bloom, matching the Blender compositor glare (bright lanterns/windows + gentle overall glow)
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.5, 0.93);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+renderer.setAnimationLoop(() => { controls.update(); composer.render(); });
+</script>
+</body>
+</html>
