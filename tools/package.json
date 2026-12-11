@@ -1,0 +1,15 @@
+{
+  "name": "cloud-garden-tools",
+  "private": true,
+  "type": "module",
+  "description": "Build and asset tools for Cloud Garden (not needed to play: serve src/)",
+  "scripts": { "build": "node build.mjs", "models": "node optimize-models.mjs" },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "@gltf-transform/core": "~4.5.1",
+    "@gltf-transform/extensions": "~4.5.1",
+    "@gltf-transform/functions": "~4.5.1",
+    "meshoptimizer": "^1.2.0",
+    "sharp": "^0.35.0"
+  }
+}

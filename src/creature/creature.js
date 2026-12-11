@@ -310,7 +310,7 @@ function releaseAsset(url, a) {
   a.dead = true; if (a.gltf) freeAsset(a);
 }
 /** Start loading the creature GLB early (optional). Returns a promise. */
-export function preloadCreature(url = new URL('creature.glb', HERE).href, loader = null) { const a = acquireAsset(url, loader); return a.promise.finally(() => releaseAsset(url, a)).then(() => undefined); }
+export function preloadCreature(url = new URL('creature.gltf', HERE).href, loader = null) { const a = acquireAsset(url, loader); return a.promise.finally(() => releaseAsset(url, a)).then(() => undefined); }
 const WALKMAPS = new Map();
 function loadWalkmap(url) {
   if (!WALKMAPS.has(url)) WALKMAPS.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error('walkmap ' + r.status); return r.json(); }).catch((e) => { WALKMAPS.delete(url); throw e; }));
@@ -358,7 +358,7 @@ export function spawnFromSeed(scene, islandRoot, at, opts = {}) {
 
 export function createCreature(scene, islandRoot, opts = {}) {
   const o = {
-    scale: 0.42, headwear: 'hat', fade: 0.35, url: new URL('creature.glb', HERE).href,
+    scale: 0.42, headwear: 'hat', fade: 0.35, url: new URL('creature.gltf', HERE).href,
     walkmapUrl: new URL('walkmap.json', HERE).href, walkmap: null, loader: null,
     groundNames: ['Grass_Top', 'Stepping_Stones'], castShadow: true, blobShadow: true,
     seed: (Math.random() * 1e9) | 0, isNight: null, debug: false, start: null, behavior: 'auto',

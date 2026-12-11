@@ -462,7 +462,7 @@ export function createPlantLevel(ctx) {
     if (!L || L !== run) return;
     run.name = genName(run.seed);
     const el = ELEMENTS[run.seed];
-    setCard(`<div class="pl-hi"><span class="pl-bubble">Hi! I'm <b class="pl-nm">${esc(run.name)}</b>!</span></div>
+    setCard(`<div class="pl-hi"><span class="pl-bubble">Hi${playerName() ? ' ' + esc(playerName()) : ''}! I'm <b class="pl-nm">${esc(run.name)}</b>!</span></div>
       <p>Your new ${esc(el.element)} Sprout (${esc(el.cls)}) likes ${esc(el.likes)}. Keep this name, roll a new one, or type your own.</p>
       <div class="pl-name"><input class="pl-in" maxlength="24" value="${esc(run.name)}" aria-label="Sprout name" autocomplete="off" enterkeyhint="done"><button class="pl-btn" data-a="roll" aria-label="New name">🎲 New name</button></div>
       <div class="pl-row"><button class="pl-btn go" data-a="finish">That's my name!</button></div>`);
@@ -475,6 +475,7 @@ export function createPlantLevel(ctx) {
     glow: ['Glimmer', 'Lumi', 'Twinkle', 'Shroom', 'Dazzle', 'Nova', 'Beam', 'Fizz'], pearl: ['Petal', 'Rosie', 'Blossom', 'Lily', 'Peony', 'Daisy', 'Posy', 'Pearl'],
     frost: ['Frost', 'Flurry', 'Snowy', 'Icicle', 'Brr', 'Hail', 'Nippy', 'Crystal'] };
   const NAME_B = ['pip', 'bell', 'doo', 'kin', 'bop', 'sy', 'puff', 'bean', 'boo', 'let', 'ette', 'wink', 'nub', 'loo'];
+  function playerName() { try { return (window.__boot && window.__boot.profiles && window.__boot.profiles.current().name) || ''; } catch (e) { return ''; } }
   function genName(seed) { const a = NAME_A[seed] || NAME_A.moss; let n = '';
     for (let i = 0; i < 6; i++) { n = a[(Math.random() * a.length) | 0] + NAME_B[(Math.random() * NAME_B.length) | 0]; if (!garden.list.some((s) => s.name === n)) break; } return n; }
   // confetti: flowers and leaves bursting from both lower corners and drifting down (2D canvas over the scene)
