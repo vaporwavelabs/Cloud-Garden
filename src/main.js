@@ -11,6 +11,7 @@ import { createWeatherFx, STATES, windVector } from './weather/weatherFx.js';
 import { createLiveWeather, astro, localTime, compass } from './weather/liveWeather.js';
 import { WeatherCard3D } from './ui/weather-card.js';
 import { createBackdrop } from './ui/backdrop.js';
+import { createDof } from './engine/dof.js';
 import { createCardPanels, PANEL_NAMES } from './ui/card-panels.js';
 import { mountClockPicker } from './ui/views.js';
 import { createFpsChip } from './ui/fps-chip.js';
@@ -85,6 +86,11 @@ controls.addEventListener('end', () => {
 // ------------------------------------------------------------------ look: Game Dev's day/night lighting + weather (lighting/, weather/)
 // lighting owns sky, env, key/rim/hemi lights, fog, god rays, bloom, tone mapping and the composer.
 const lighting = createLighting(renderer, scene, camera, { quality: Q.look, hours: 16, radius: 8 });
+// Level 2 look (reference renders): soft-edged shadows and depth of field on devices that can afford them
+const L2FX = LEVEL === 2 && gfx.report().tier !== 'low' && !params.has('nodof');
+if (LEVEL === 2) { renderer.shadowMap.type = THREE.PCFShadowMap; lighting.keyLight.shadow.radius = 5; lighting.keyLight.shadow.blurSamples = 16; }
+const dof = L2FX || params.has('dof') ? createDof(lighting, renderer, camera, { maxR: 7 }) : null;
+const dofFocus = new THREE.Vector3();
 const fx = createWeatherFx(scene, lighting, { quality: Q.look, swayPetals: false });   // autoRebake (watch: Island node) is set in attachModel once the GLB exists
 const FLUID_MAX = QUALITY.high.fluid, FLUID_R = 0.05;
 const fluidSim = new FluidSim(FLUID_MAX);
@@ -1201,7 +1207,11 @@ if (prefQuality !== quality && !params.get('quality')) setQuality(prefQuality);
 
 let last = performance.now(), frames = 0, fpsT = last;
 window.__fpsChip = createFpsChip({ getText: () => hud.textContent, getFps: () => stats.fps });
-function render() { maybeFit(); tickRecenter(); controls.update(); if (sproutView) sproutView.adoptZoom(); lighting.render(); }
+function render() { maybeFit(); tickRecenter(); controls.update(); if (sproutView) sproutView.adoptZoom();
+  if (dof) { let amt = 1; const sp = sproutView && sproutView.following() && sproutView.current();
+    if (sp && sp.creature && sp.creature.root) sp.creature.root.getWorldPosition(dofFocus); else { dofFocus.copy(controls.target); amt = THREE.MathUtils.clamp((camera.position.distanceTo(controls.target) - 3) / -4 + 1, 0.35, 1); }
+    dof.update(dofFocus, amt); }
+  lighting.render(); }
 function hudText() { window.__fpsChip && window.__fpsChip.update(); hud.textContent = `fps ${stats.fps.toFixed(0)} · physics ${stats.simMs.toFixed(1)} ms · ${lighting.getQuality()}\nspin ${islandBody ? islandBody.angularVelocity.y.toFixed(2) : 0} rad/s · shake ${agitation.toFixed(1)}\npetals loose ${stats.detached} (spawned ${stats.spawned})\nwater ${waterMode}: ${fluidSim.liveCount} particles · fluid ${fluidMs.toFixed(1)} ms · cloud hits ${stats.waterHits}\ngfx ${(() => { const r = gfx.report(); return `${r.tier} tier · ${r.textures} textures ~${r.gpuMB} MB · scale ${r.scale} · pr ${r.pixelRatio}`; })()}${garden && garden.list.length ? `\nSprouts ${garden.list.length}: ${garden.list.map(s => s.name + ' ' + (s.creature && s.ready ? s.creature.getState().task : '…')).join(', ')} · ${(stats.creatureMs || 0).toFixed(2)} ms` : ''}`; }
 const loopErr = { n: 0, last: 0 };
 function loop() { const now = performance.now(); const dt = Math.max(0, (now - last) / 1000); last = now;
