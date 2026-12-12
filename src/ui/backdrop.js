@@ -6,6 +6,21 @@ import * as THREE from 'three';
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
+// Level 2 (Redwood Pond): the references sit in a warm, hazy cream sky with faint pines far off
+function paintCream(N) {
+  const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), R = rng(11);
+  const blob = (x, y, r, col, a, sy = 1) => { g.save(); g.translate(x * N, y * N); g.scale(1, sy); const gr = g.createRadialGradient(0, 0, 0, 0, 0, r * N);
+    gr.addColorStop(0, col.replace('A', a)); gr.addColorStop(0.55, col.replace('A', a * 0.55)); gr.addColorStop(1, col.replace('A', 0)); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, r * N, 0, 6.2832); g.fill(); g.restore(); };
+  const sky = g.createLinearGradient(0, 0, 0, N); sky.addColorStop(0, '#ecdcd2'); sky.addColorStop(0.35, '#f4e8de'); sky.addColorStop(0.55, '#f6eee6'); sky.addColorStop(0.75, '#efe4dc'); sky.addColorStop(1, '#e6d8d0');
+  g.fillStyle = sky; g.fillRect(0, 0, N, N);
+  for (let i = 0; i < 30; i++) blob(R(), 0.34 + R() * 0.14, 0.03 + R() * 0.05, R() < 0.5 ? 'rgba(150,164,140,A)' : 'rgba(176,184,160,A)', 0.35, 1.8);   // far pines in haze
+  blob(0.75, 0.15, 0.4, 'rgba(255,240,214,A)', 0.5); blob(0.25, 0.6, 0.5, 'rgba(255,250,244,A)', 0.5, 0.5);
+  for (let i = 0; i < 10; i++) blob(R(), 0.82 + R() * 0.2, 0.12 + R() * 0.1, 'rgba(250,244,242,A)', 0.7);   // cloud bank below
+  const small = document.createElement('canvas'); small.width = small.height = 72; const sg = small.getContext('2d'); sg.imageSmoothingQuality = 'high'; sg.drawImage(c, 0, 0, 72, 72);
+  const out = document.createElement('canvas'); out.width = out.height = 256; const og = out.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(small, 0, 0, 256, 256);
+  return out;
+}
+
 function paint(N) {
   const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), R = rng(7);
   const blob = (x, y, r, col, a, sy = 1) => { g.save(); g.translate(x * N, y * N); g.scale(1, sy); const gr = g.createRadialGradient(0, 0, 0, 0, 0, r * N);
@@ -38,8 +53,8 @@ function paint(N) {
   return out;
 }
 
-export function createBackdrop(camera, scene, { dist = 150 } = {}) {
-  const tex = new THREE.CanvasTexture(paint(512)); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+export function createBackdrop(camera, scene, { dist = 150, style = 'meadow' } = {}) {
+  const tex = new THREE.CanvasTexture(style === 'cream' ? paintCream(512) : paint(512)); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
   const u = { tMap: { value: tex }, uTint: { value: new THREE.Color(1, 1, 1) }, uGrey: { value: 0 }, uMist: { value: new THREE.Color(0.9, 0.88, 0.9) }, uMistAmt: { value: 0.1 }, uGain: { value: 1 }, uUV: { value: new THREE.Vector4(1, 1, 0, 0) } };
   const mat = new THREE.ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, fog: false, toneMapped: false, transparent: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

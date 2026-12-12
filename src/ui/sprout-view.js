@@ -61,6 +61,12 @@ export function createSproutView({
   let restoreElapsed = 0;
   let cheerElapsed = 0;
   let savedControls = null;
+  // POV: an eye-level view from just behind the Sprout's head, looking where it walks (one per active Sprout; chips switch)
+  let pov = !LS || LS.get('sproutPov', true) !== false;
+  const povPos = new THREE.Vector3(), povLook = new THREE.Vector3(), povA = new THREE.Vector3(), povB = new THREE.Vector3();
+  let povInit = false;
+  const chipsEl = document.getElementById('sproutViewChips');
+  const povBtn = document.getElementById('sproutViewPov');
   const btn = document.getElementById('sproutViewBtn');
   const hud = document.getElementById('sproutViewHud');
   const labelEl = document.getElementById('sproutViewLabel');
@@ -104,17 +110,20 @@ export function createSproutView({
           touches: { ...controls.touches },
           minPolar: controls.minPolarAngle,
           maxPolar: controls.maxPolarAngle,
+          minDist: controls.minDistance,
         };
       }
       controls.mouseButtons.LEFT = T.MOUSE.ROTATE;
       controls.touches.ONE = T.TOUCH.ROTATE;
       controls.minPolarAngle = 0.28;
       controls.maxPolarAngle = Math.PI * 0.48;
+      controls.minDistance = 0.5;   // the eye-level view sits close to the Sprout
     } else if (savedControls) {
       Object.assign(controls.mouseButtons, savedControls.mouse);
       Object.assign(controls.touches, savedControls.touches);
       controls.minPolarAngle = savedControls.minPolar;
       controls.maxPolarAngle = savedControls.maxPolar;
+      controls.minDistance = savedControls.minDist;
       savedControls = null;
     }
   }
@@ -161,12 +170,20 @@ export function createSproutView({
       labelEl.classList.toggle('cycle', !!(on && list.length > 1));
     }
     if (hud) hud.hidden = !on;
+    if (chipsEl) {
+      const want = on && list.length > 1 ? list.map((s) => s.id + ':' + s.name).join('|') + '#' + (sp && sp.id) : '';
+      if (chipsEl.dataset.sig !== want) { chipsEl.dataset.sig = want; chipsEl.textContent = '';
+        if (want) for (const s of list) { const b = document.createElement('button'); b.type = 'button'; b.textContent = s.name; b.dataset.id = s.id; b.className = sp && s.id === sp.id ? 'on' : ''; b.setAttribute('aria-pressed', sp && s.id === sp.id ? 'true' : 'false'); chipsEl.appendChild(b); } }
+      chipsEl.hidden = !want;
+    }
+    if (povBtn) { povBtn.textContent = pov ? '🎥 Follow' : '👀 Sprout eyes'; povBtn.title = pov ? 'Switch to the follow camera' : 'See what your Sprout sees'; }
+    document.body.classList.toggle('sprout-pov', on && pov);
     if (emoteEl && !on) { emoteEl.classList.remove('on'); emoteEl.hidden = true; }
     return { on, lab, st, sp, list };
   }
 
   function clampDist(d) {
-    const lo = controls.minDistance || 3, hi = controls.maxDistance || 40;
+    const lo = Math.max(1.6, controls.minDistance || 3), hi = controls.maxDistance || 40;
     return THREE.MathUtils.clamp(d, lo, hi);
   }
 
@@ -178,7 +195,8 @@ export function createSproutView({
     remember(sp);
     following = true;
     followDist = clampDist(DEFAULT_DIST);
-    applyFollowControls(true);
+    povInit = false;
+    applyFollowControls(true); if (pov) controls.enabled = false;
     paint();
     return true;
   }
@@ -190,6 +208,7 @@ export function createSproutView({
     }
     following = false;
     currentId = null;
+    controls.enabled = true;
     applyFollowControls(false);
     clearRestore(true);
     paint();
@@ -218,7 +237,7 @@ export function createSproutView({
     if (!following) return start();
     const i = Math.max(0, list.findIndex((s) => s.id === currentId));
     const next = list[(i + 1) % list.length];
-    currentId = next.id;
+    currentId = next.id; povInit = false;
     remember(next);
     paint();
     return true;
@@ -228,7 +247,7 @@ export function createSproutView({
     if (following) {
       const sp = findSprout(id);
       if (!sp) return false;
-      currentId = sp.id;
+      currentId = sp.id; povInit = false;
       remember(sp);
       paint();
       return true;
@@ -347,6 +366,7 @@ export function createSproutView({
     const c = sp.creature;
     if (!c || !c.root) return;
     const step = Math.min(0.1, Math.max(0, dt || 0));
+    if (pov) { updatePov(sp, step); return; }
     c.root.getWorldPosition(goal);
     goal.y += LOOK_LIFT;
     const k = 1 - Math.exp(-step * 4.0);
@@ -380,6 +400,22 @@ export function createSproutView({
       if (labelEl.textContent !== next) labelEl.textContent = next;
     }
   }
+
+  function updatePov(sp, step) {
+    const c = sp.creature, st = c.getState && c.getState(), par = c.root.parent;
+    if (!st || !par || !Number.isFinite(st.x)) return;
+    const h = st.heading || 0, fx = Math.sin(h), fz = Math.cos(h), y = Number.isFinite(st.y) ? st.y : 0;
+    // island-local: eye just behind and above the head; look a couple of metres ahead, slightly down
+    povA.set(st.x - fx * 1.25, y + 0.95, st.z - fz * 1.25); par.localToWorld(povA);
+    povB.set(st.x + fx * 2.6, y + 0.3, st.z + fz * 2.6); par.localToWorld(povB);
+    const k = povInit ? 1 - Math.exp(-step * 3.2) : 1; povInit = true;   // smooth, never a snap (except on entry)
+    povPos.lerp(povA, k); povLook.lerp(povB, k * 0.8 + (k === 1 ? 0.2 : 0));
+    if (k === 1) { povPos.copy(povA); povLook.copy(povB); }
+    camera.position.copy(povPos); controls.target.copy(povLook); camera.lookAt(povLook);
+    if (labelEl) { const next = `${sp.name} · ${activityLabel(st, !!(restoreCreature && !cheerSeenAt && isWakingState(st)))}`; if (labelEl.textContent !== next) labelEl.textContent = next; }
+    if (emoteEl && emoteEl.classList.contains('on')) { const s = screenOf(sp, 0.85); if (s && s.visible) { emoteEl.style.left = Math.round(s.x) + 'px'; emoteEl.style.top = Math.round(s.y) + 'px'; } }
+  }
+  function setPov(on) { pov = !!on; if (LS) LS.set('sproutPov', pov); povInit = false; if (following) { controls.enabled = !pov; if (!pov) { followDist = clampDist(2.2); } } paint(); }
 
   // After OrbitControls.update, adopt a user-changed distance so pinch/wheel sticks.
   function noteZoomIntent() { if (following) zoomIntent = true; }
@@ -446,6 +482,8 @@ export function createSproutView({
   wireBtn(btn, () => { toggle(); });
   if (menuBtn) menuBtn.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
   if (labelEl) labelEl.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (following && sprouts().length > 1) cycle(); });
+  if (chipsEl) chipsEl.addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (!b) return; e.preventDefault(); e.stopPropagation(); pick(+b.dataset.id); });
+  if (povBtn) povBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setPov(!pov); });
   if (actsEl) {
     actsEl.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
@@ -474,7 +512,7 @@ export function createSproutView({
   paint();
 
   return {
-    start, stop, toggle, cycle, pick, interact, tryTap, update, refresh, state,
+    start, stop, toggle, cycle, pick, interact, tryTap, update, refresh, state, setPov, pov: () => pov,
     adoptZoom, following: () => following,
     current,
     sprouts,

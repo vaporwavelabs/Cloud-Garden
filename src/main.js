@@ -57,10 +57,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 400);
 const HOME_POS = new THREE.Vector3(-0.124, 4.48, 11.985), HOME_TARGET = new THREE.Vector3(-0.124, 1.48, -0.04);
 // Level 2: the island grew toward the camera (its centre sits at z 1.55) and wider, so the home view looks at the new centre from a little higher
-if (LEVEL === 2) { HOME_TARGET.set(0, 1.2, 1.4); HOME_POS.set(0, 5.6, 14.6); }
+if (LEVEL === 2) { HOME_TARGET.set(0, 1.2, 1.4); HOME_POS.set(0, 8.2, 13.2); }   // higher, like the phone reference
 camera.position.copy(HOME_POS);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.copy(HOME_TARGET); controls.enableDamping = true; controls.minDistance = 3; controls.maxDistance = 40;
+controls.target.copy(HOME_TARGET); controls.enableDamping = true; controls.dampingFactor = 0.06; controls.rotateSpeed = 0.45; controls.minDistance = 3; controls.maxDistance = 40;
 controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.update();
@@ -112,6 +112,7 @@ let canopyPoints = [];             // island-local points on the canopy surface 
 let cloudInfos = [];               // { obj, rest, x,v (spring), s,vs (squash), hits:[Vector4], amps:[], uniforms }
 let hf = null;                     // cloud surface heightfield { x0, z0, es, nx, nz, h:Float32Array, owner:Int16Array }
 let poolCenter = new THREE.Vector3();
+const SPIN_MAX = 0.8, SPIN_DAMP = 1.3;   // island turning: top speed (rad/s) and how quickly a spin eases out
 let pondWater = null, pondT = 0;
 // Level 2 walk data: the Sprouts' walk map and no-go zones (pond + its drinking spot) for the bigger island
 const L2 = LEVEL === 2 ? { walkmapUrl: new URL('./creature/walkmap_l2.json', import.meta.url).href, zones: null } : null;
@@ -271,7 +272,7 @@ function setupClouds(root) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); vec3 cotton = vec3(1.0, 0.962, 0.905);
           float fz = fract(sin(dot(floor(vMapUv * 900.0), vec2(12.9898, 78.233))) * 43758.5453);
-          diffuseColor.rgb = cotton * (0.86 + 0.14 * smoothstep(0.35, 0.8, lum)) * (0.95 + 0.1 * fz); }`);
+          diffuseColor.rgb = cotton * (${LEVEL === 2 ? '0.7 + 0.3' : '0.86 + 0.14'} * smoothstep(0.35, 0.8, lum)) * (0.95 + 0.1 * fz); }`);
       sh.vertexShader = 'uniform float uTime; uniform vec4 uHits[4]; uniform float uAmps[4]; uniform float uR;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         for (int i = 0; i < 4; i++) { float t = uTime - uHits[i].w; if (t > 0.0 && t < 4.0) {
           float d = distance(position, uHits[i].xyz); float fall = exp(-d * d / (uR * uR));
@@ -498,7 +499,9 @@ function islandForces(dt) {
   const up = b.quaternion.vmult(new CANNON.Vec3(0, 1, 0)); const axis = up.cross(new CANNON.Vec3(0, 1, 0));
   const I = 40;   // effective inertia scale
   b.torque.x += I * (14 * axis.x - 3.0 * b.angularVelocity.x); b.torque.z += I * (14 * axis.z - 3.0 * b.angularVelocity.z);
-  b.torque.y += I * (-0.45 * b.angularVelocity.y);
+  b.torque.y += I * (-SPIN_DAMP * b.angularVelocity.y);
+  if (!drag) b.angularVelocity.y *= Math.exp(-dt * 0.5);   // a spin eases out over a few seconds
+  if (Math.abs(b.angularVelocity.y) > SPIN_MAX && shakeT <= 0) b.angularVelocity.y = Math.sign(b.angularVelocity.y) * SPIN_MAX;   // slow, controlled turning
   if (shakeT > 0) {   // shake: rapid random impulses (linear + angular)
     shakeT -= dt; const s = shakeStrength * m;
     b.applyImpulse(new CANNON.Vec3((Math.random() - .5) * s * 0.9, (Math.random() - .5) * s * 1.3, (Math.random() - .5) * s * 0.9),
@@ -609,7 +612,8 @@ renderer.domElement.addEventListener('pointerdown', (e) => { if (e.button !== 0)
 renderer.domElement.addEventListener('pointermove', (e) => {
   if (!drag || !islandBody) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
   if (drag.follow) return;
-  const w = islandBody.angularVelocity; w.y = THREE.MathUtils.clamp(w.y + dx * 0.012, -12, 12); w.x += dy * 0.002; islandBody.wakeUp();
+  // controlled turning: the drag steers the spin toward a gentle rate (smoothed), never a sudden swing
+  const w = islandBody.angularVelocity; w.y = THREE.MathUtils.clamp(w.y * 0.82 + dx * 0.0042, -SPIN_MAX, SPIN_MAX); w.x += dy * 0.0006; islandBody.wakeUp();
   const now = performance.now(); hist.push({ t: now, dx }); while (hist.length && now - hist[0].t > 600) hist.shift();
   let rev = 0, sp = 0; for (let i = 1; i < hist.length; i++) { if (Math.sign(hist[i].dx) !== Math.sign(hist[i - 1].dx) && Math.abs(hist[i].dx) > 6) rev++; sp += Math.abs(hist[i].dx); }
   if (rev >= 3 && sp > 400 && shakeT <= 0) { shake(Math.min(1.6, sp / 900)); hist.length = 0; }
@@ -639,7 +643,7 @@ function maybeBgDoubleTap(e) {
   else { lastBgTap = now; lastBgX = e.clientX; lastBgY = e.clientY; }
 }
 function shake(strength = 1) { shakeT = 0.8; shakeStrength = 0.55 * strength; }
-function spin(w) { islandBody.angularVelocity.y += w; }
+function spin(w) { islandBody.angularVelocity.y = THREE.MathUtils.clamp(islandBody.angularVelocity.y + Math.sign(w) * 0.6, -SPIN_MAX, SPIN_MAX); }
 function resetAll() {
   islandBody.position.copy(islandRestPos); islandBody.velocity.setZero(); islandBody.angularVelocity.setZero(); islandBody.quaternion.set(0, 0, 0, 1); shakeT = 0; agitation = 0; dwF = dvF = 0;
   for (const p of petals) { if (p.body) world.removeBody(p.body); if (p.kind === 'orig') { islandObj.add(p.obj); p.obj.matrix.copy(p.local); p.obj.matrix.decompose(p.obj.position, p.obj.quaternion, p.obj.scale); p.attached = true; p.body = null; } }
@@ -727,7 +731,7 @@ document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => { $(
 // ------------------------------------------------------------------ weather card (3D, behind the island) + advisory
 const ICON_URL = (n) => new URL('./icons/' + n + '.png', location.href).href;
 const card = new WeatherCard3D(scene, { iconUrl: ICON_URL, height: 11.0 });
-const backdrop = params.has('nobackdrop') ? null : createBackdrop(camera, scene);
+const backdrop = params.has('nobackdrop') ? null : createBackdrop(camera, scene, { style: LEVEL === 2 ? 'cream' : 'meadow' });
 card.setSize(LS.get('cardSize', 1)); $('cardSize').value = card.size;
 $('cardSize').addEventListener('input', (e) => { card.setSize(+e.target.value); LS.set('cardSize', card.size); refreshOutputs(); });
 // Sprout Garden is just the game: the weather / clock card and the weather advisory flyer are off for good
@@ -824,7 +828,8 @@ function islandBound() {   // rotation-stable sphere (world AABB would swell as 
   if (g) {
     const c = islandObj.localToWorld(new THREE.Vector3(g.cx, ((g.topY ?? 0) + g.bottomY) * 0.5, g.cz));
     const hy = Math.abs((g.topY ?? 0) - g.bottomY) * 0.5;
-    const R = g.Rf || g.R; return { c, r: Math.sqrt(R * R + hy * hy) };
+    const R = (g.Rf || g.R) * (LEVEL === 2 && frameHome.k === 'tall' ? 0.68 : 1);   // tall screens: crop the oval's ends, as in the phone reference
+    return { c, r: Math.sqrt(R * R + hy * hy) };
   }
   const s = new THREE.Sphere(); new THREE.Box3().setFromObject(islandObj).getBoundingSphere(s);
   return { c: s.center.clone(), r: s.radius };

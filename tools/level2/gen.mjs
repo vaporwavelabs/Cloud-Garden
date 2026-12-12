@@ -79,6 +79,12 @@ const TEX = {
   pink: await crop([1450, 222, 1530, 290], 256, 256, 'foliage_pink.jpg'),
   lily: await lilyTex(),
 };
+// the clay look: textures cut from the reference images by tools/level2/ref-textures.py (run it first), with normal maps
+import { readFileSync, existsSync } from 'node:fs';
+const REFDIR = join(ROOT, 'models-src/l2tex/ref');
+const REF = {}; for (const k of ['grass', 'bark', 'stump', 'fence', 'pine', 'leaves', 'cherry', 'stone', 'footing', 'water', 'cloud', 'dirt', 'rings']) {
+  if (!existsSync(join(REFDIR, k + '.jpg'))) throw new Error('missing ' + k + '.jpg: run python3 tools/level2/ref-textures.py');
+  REF[k] = { map: readFileSync(join(REFDIR, k + '.jpg')), n: readFileSync(join(REFDIR, k + '_n.jpg')) }; }
 
 // ------------------------------------------------------------------ geometry helpers
 function geoFrom(pos, uv, idx) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; }
@@ -189,27 +195,38 @@ function redwood(x, z, H, rb, trunks, leaves) {
 function pine(x, z, H, out, trunks) {
   const y0 = groundY(x, z) - 0.04;
   const tr = new THREE.CylinderGeometry(0.03 * H, 0.05 * H, H * 0.35, 8); tr.translate(x, y0 + H * 0.17, z); trunks.push(tr);
-  for (let k = 0; k < 4; k++) { const t = k / 4, r = H * (0.3 - 0.06 * k), h = H * 0.42; const g = new THREE.ConeGeometry(r, h, 12, 2); jitter(g, 0.06); g.translate(x, y0 + H * (0.3 + 0.18 * k) + h / 2, z); out.push(g); }
+  for (let k = 0; k < 5; k++) { const r = H * (0.31 - 0.05 * k), h = H * 0.34; const g = new THREE.ConeGeometry(r, h, 28, 3, true);
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const yy = p.getY(i); if (yy < -h * 0.49) { const a = Math.atan2(p.getZ(i), p.getX(i)), sc = 1 + 0.12 * Math.sin(a * 9 + k), d = 0.06 * h * (1 + Math.cos(a * 9 + k)); p.setXYZ(i, p.getX(i) * sc, yy - d, p.getZ(i) * sc); } }
+    g.computeVertexNormals(); cylUV(g, 2, 1.2); g.translate(x, y0 + H * (0.28 + 0.15 * k) + h / 2, z); out.push(g); }
   TREES.push({ x, z, r: H * 0.12 });
 }
+function cylUV(g, ru = 1, rv = 1) { const p = g.attributes.position, uv = []; for (let i = 0; i < p.count; i++) uv.push((Math.atan2(p.getZ(i), p.getX(i)) / Math.PI * 0.5 + 0.5) * ru, (p.getY(i) + 1) * rv); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
+function roundBox(g, k) {   // pull a box's vertices toward its ellipsoid: a soft, pebble-like block
+  g.computeBoundingBox(); const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3()).multiplyScalar(0.5), p = g.attributes.position, v = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(c); n.set(v.x / s.x, v.y / s.y, v.z / s.z).normalize().multiply(s); v.lerp(n, k).add(c); p.setXYZ(i, v.x, v.y, v.z); } }
 function jitter(g, amt) { const p = g.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = 1 + (vnoise(v.x * 3 + 11, v.y * 3 + v.z * 2) - 0.5) * amt * 2; p.setXYZ(i, v.x * n, v.y * n, v.z * n); } g.computeVertexNormals(); }
 function sphereUV(g) { const p = g.attributes.position, uv = []; const v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); uv.push(Math.atan2(v.z, v.x) / Math.PI + 1, v.y * 1.5 + 0.5); } g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); }
 // ---- fallen split logs: a bundle of splintered planks
 const LOGS = [];
-function fallenLog(x, z, ang, L, out) {
-  const y0 = groundY(x, z);
-  const n = 4 + Math.floor(rnd() * 3);
-  for (let i = 0; i < n; i++) { const w = rr(0.07, 0.12), h = rr(0.05, 0.09), l = L * rr(0.65, 1.0);
-    const g = new THREE.BoxGeometry(w, h, l, 1, 1, 6); const p = g.attributes.position; for (let k = 0; k < p.count; k++) { const zz = p.getZ(k); if (Math.abs(zz) > l * 0.45) { p.setY(k, p.getY(k) * rr(0.3, 1)); p.setX(k, p.getX(k) * rr(0.3, 1.1)); p.setZ(k, zz * rr(0.92, 1.08)); } }
-    g.computeVertexNormals(); const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 0.3, uv.getY(k) * 1.0);
-    place(g, x + rr(-0.08, 0.08), y0 + h / 2 + (i > 2 ? 0.06 : 0), z + rr(-0.08, 0.08), ang + rr(-0.15, 0.15), 1, rr(-0.05, 0.12)); out.push(g); }
+const logEnds = [];
+function fallenLog(x, z, ang, L, out) {   // a bundle of round logs (bark sides, ringed cut ends)
+  const y0 = groundY(x, z), n = 2 + Math.floor(rnd() * 2);
+  const lay = [[0, 0], [1, 0], [0.5, 1]].slice(0, n);
+  const ax = new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang)), side = new THREE.Vector3(Math.cos(ang), 0, -Math.sin(ang));
+  for (const [c, row] of lay) { const r = rr(0.06, 0.085), l = L * rr(0.75, 1.0), off = (c - (n > 1 ? 0.5 : 0)) * r * 2.05, sh = rr(-0.1, 0.1) * L;
+    const g = new THREE.CylinderGeometry(r, r * rr(0.95, 1.05), l, 14, 4, true); jitter(g, 0.05); cylUV(g, 1, l * 1.2);
+    const m = new THREE.Matrix4().makeRotationX(Math.PI / 2); g.applyMatrix4(m); g.rotateY(ang);
+    const cx = x + side.x * off + ax.x * sh, cz = z + side.z * off + ax.z * sh, cy = y0 + r + row * r * 1.75 - 0.01; g.translate(cx, cy, cz); out.push(g);
+    for (const e of [-1, 1]) { const d = new THREE.CircleGeometry(r * 0.98, 16); d.rotateX(e > 0 ? 0 : Math.PI); d.applyMatrix4(m); d.rotateY(ang); d.translate(cx + ax.x * e * l / 2, cy, cz + ax.z * e * l / 2); logEnds.push(d); } }
   LOGS.push({ a: [x - Math.sin(ang) * L / 2, z - Math.cos(ang) * L / 2], b: [x + Math.sin(ang) * L / 2, z + Math.cos(ang) * L / 2], r: 0.22 });
 }
 // ---- flower clumps: tiny four-petal stars on short stems
-function flowers(x, z, n, color, out) {
-  for (let i = 0; i < n; i++) { const fx = x + rr(-0.16, 0.16), fz = z + rr(-0.12, 0.12), y = groundY(fx, fz);
-    const st = new THREE.CylinderGeometry(0.006, 0.006, 0.08, 4); st.translate(fx, y + 0.04, fz); out.push([st, 'stem']);
-    const g = new THREE.CircleGeometry(0.028, 5); g.rotateX(-Math.PI / 2 + rr(-0.4, 0.4)); g.translate(fx, y + 0.085, fz); out.push([g, color]); }
+const leafBlades = [];
+function flowers(x, z, n, color, out) {   // a clump: leaf blades and stems topped with clusters of small rounded blooms
+  for (let i = 0; i < n; i++) { const fx = x + rr(-0.13, 0.13), fz = z + rr(-0.1, 0.1), y = groundY(fx, fz), hgt = rr(0.07, 0.13);
+    const st = new THREE.CylinderGeometry(0.005, 0.006, hgt, 4); st.translate(fx, y + hgt / 2, fz); out.push([st, 'stem']);
+    for (let k = 0; k < 4; k++) { const b = new THREE.IcosahedronGeometry(0.014, 0); b.scale(1, 0.8, 1); b.translate(fx + rr(-0.012, 0.012), y + hgt - k * 0.016 + 0.01, fz + rr(-0.012, 0.012)); out.push([b, color]); }
+    if (i % 2 === 0) { const l = new THREE.PlaneGeometry(0.022, rr(0.07, 0.11), 1, 2); const lp = l.attributes.position; for (let k = 0; k < lp.count; k++) if (lp.getY(k) > 0) lp.setX(k, lp.getX(k) * 0.2); l.translate(0, 0.045, 0); l.rotateX(rr(-0.5, 0.5)); l.rotateY(rr(0, 6.3)); l.translate(fx, y, fz); leafBlades.push(l); } }
 }
 
 // ------------------------------------------------------------------ build everything
@@ -233,12 +250,25 @@ redwood(1.55, -1.95, 3.1, 0.22, trunks, leaves);    // behind the house
 redwood(3.55, -1.1, 2.7, 0.2, trunks, leaves);
 for (const [x, z, h] of [[-1.05, -2.15, 1.5], [-0.35, -2.3, 1.2], [0.6, -2.2, 1.35], [2.4, -1.9, 1.6], [-2.45, -1.75, 1.7], [-3.7, -0.1, 1.3], [3.9, 0.35, 1.25], [4.1, 2.9, 1.1], [-4.15, 3.0, 1.0]]) pine(x, z, h, pines, pineTrunks);
 // stumps: short flared trunks cut flat
-for (const [x, z, h, r] of [[-1.95, -1.15, 0.34, 0.17], [2.0, -1.45, 0.28, 0.15]]) {
-  const y0 = groundY(x, z) - 0.04, g = new THREE.CylinderGeometry(r * 0.85, r * 1.25, h, 14, 2); jitter(g, 0.05); g.translate(x, y0 + h / 2, z); trunks.push(g); TREES.push({ x, z, r: r * 1.2 }); }
+const stumpSides = [], stumpTops = [];
+for (const [x, z, h, r] of [[-1.95, -1.15, 0.34, 0.17], [2.0, -1.45, 0.28, 0.15], [-1.55, -0.55, 0.26, 0.15], [3.05, 0.55, 0.3, 0.16]]) {
+  const y0 = groundY(x, z) - 0.04, g = new THREE.CylinderGeometry(r * 0.9, r * 1.3, h, 18, 3, true); jitter(g, 0.05); cylUV(g, 1.2, h * 2); g.translate(x, y0 + h / 2, z); stumpSides.push(g);
+  const t = new THREE.CircleGeometry(r * 0.93, 24); t.rotateX(-Math.PI / 2); t.translate(x, y0 + h - 0.004, z); stumpTops.push(t); TREES.push({ x, z, r: r * 1.3 }); }
+// the house's stone footing and two front steps (grey, rounded, as in the close-up)
+const footing = [];
+{ const hc = [0.5355, -0.2887], th = 2 * Math.atan2(-0.2164396494626999, 0.9762960076332092), c = Math.cos(th), sn = Math.sin(th);
+  const toW = (lx, lz) => [hc[0] + lx * c + lz * sn, hc[1] - lx * sn + lz * c];
+  const X0 = -0.8, X1 = 0.8, Z0 = -0.9, Z1 = 0.98, door = 0.12;
+  const stone = (lx, lz, w, d, h, ry = 0) => { const [x, z] = toW(lx, lz), y = groundY(x, z); const g = new THREE.BoxGeometry(w, h, d, 3, 2, 3); roundBox(g, 0.45); jitter(g, 0.04); g.rotateY(th + ry); g.translate(x, y + h / 2 - 0.03, z); g.computeVertexNormals(); footing.push(g); };
+  const run = (a, b, fixed, alongX, skip = null) => { const n = Math.max(2, Math.round(Math.abs(b - a) / 0.2)), st = (b - a) / n;
+    for (let i = 0; i < n; i++) { const t = a + (i + 0.5) * st; if (skip && skip(t)) continue; const L = Math.abs(st) * 0.9; alongX ? stone(t, fixed, L, 0.13, 0.12 + rr(-0.01, 0.015)) : stone(fixed, t, 0.13, L, 0.12 + rr(-0.01, 0.015)); } };
+  run(X0, X1, Z1, true, (t) => Math.abs(t - door) < 0.24); run(X0, X1, Z0, true); run(Z0, Z1, X0, false); run(Z0, Z1, X1, false);
+  stone(door, Z1 + 0.16, 0.46, 0.22, 0.1); stone(door, Z1 + 0.36, 0.56, 0.22, 0.055); }
 const logs = [];
 for (const [x, z, a, L] of [[-2.05, 0.85, 1.25, 1.05], [-2.5, 2.4, 1.0, 1.1], [-1.75, 3.15, 1.85, 1.05], [-2.05, 1.85, 0.25, 0.8], [1.2, 4.5, 2.2, 0.9], [2.25, 3.0, 0.6, 0.95], [2.05, 0.6, 2.4, 0.9], [-1.35, 0.25, 1.35, 0.85], [3.0, 3.9, 1.2, 0.7]]) fallenLog(x, z, a, L, logs);
 const fl = [];
-for (const [x, z, c] of [[-0.6, 1.0, 'purple'], [1.6, 0.95, 'purple'], [-2.6, 1.3, 'pink'], [2.95, 2.1, 'pink'], [-0.85, 4.05, 'purple'], [1.9, 3.6, 'white'], [-3.5, 2.8, 'pink'], [3.6, 3.4, 'purple'], [0.9, 4.9, 'white'], [-1.6, 4.7, 'purple'], [-2.6, -0.2, 'pink'], [2.9, 0.9, 'white'], [1.55, 2.15, 'purple'], [-1.55, 2.1, 'pink']]) flowers(x, z, 7, c, fl);
+for (const [x, z, c] of [[-0.6, 1.0, 'purple'], [1.6, 0.95, 'purple'], [-2.6, 1.3, 'purple'], [2.95, 2.1, 'pink'], [-0.85, 4.05, 'purple'], [1.9, 3.6, 'white'], [-3.5, 2.8, 'purple'], [3.6, 3.4, 'purple'], [0.9, 4.9, 'white'], [-1.6, 4.7, 'purple'], [-2.6, -0.2, 'pink'], [2.9, 0.9, 'white'], [1.55, 2.15, 'purple'], [-1.55, 2.1, 'pink'],
+  [-0.38, 0.22, 'purple'], [-1.3, 0.12, 'purple'], [-0.45, -0.6, 'purple'], [-0.05, 0.85, 'purple'], [1.15, 0.6, 'purple'], [-2.75, 1.85, 'purple'], [3.2, 1.3, 'purple'], [-1.75, -0.9, 'purple']]) flowers(x, z, 9, c, fl);
 
 // ------------------------------------------------------------------ into the Level 1 document
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -250,21 +280,24 @@ const island = byName('Island');
 for (const n of ['Grass_Top', 'Island_Base', 'Waterfall', 'Stepping_Stones', 'Waterfall_Pool']) { const x = byName(n); if (x) x.dispose(); }
 const sampler = { wrapS: 10497, wrapT: 10497 };
 function tex(name, bytes, mirrored = false) { const t = doc.createTexture(name).setImage(bytes).setMimeType('image/jpeg'); return t; }
-function mat(name, { map, rough = 0.9, metal = 0, color = [1, 1, 1, 1], emissive = null, double = false, mirror = false }) {
+function mat(name, { map, normal = null, nScale = 1, rough = 0.9, metal = 0, color = [1, 1, 1, 1], emissive = null, double = false, mirror = false }) {
   const m = doc.createMaterial(name).setBaseColorFactor(color).setRoughnessFactor(rough).setMetallicFactor(metal).setDoubleSided(double);
   if (map) { m.setBaseColorTexture(map); const ti = m.getBaseColorTextureInfo(); ti.setWrapS(mirror ? 33648 : sampler.wrapS).setWrapT(mirror ? 33648 : sampler.wrapT); }
+  if (normal) { m.setNormalTexture(normal).setNormalScale(nScale); const ti = m.getNormalTextureInfo(); ti.setWrapS(mirror ? 33648 : sampler.wrapS).setWrapT(mirror ? 33648 : sampler.wrapT); }
   if (emissive) m.setEmissiveFactor(emissive);
   return m;
 }
 const T = Object.fromEntries(Object.entries(TEX).map(([k, v]) => [k, tex('L2_' + k, v)]));
+const R = Object.fromEntries(Object.entries(REF).map(([k, v]) => [k, { map: tex('L2R_' + k, v.map), n: tex('L2R_' + k + '_n', v.n) }]));
+const refMat = (name, k, o = {}) => mat(name, { map: R[k].map, normal: R[k].n, ...o });
 const M = {
   grass: mat('L2_Grass', { map: T.grass, rough: 0.95, mirror: true }), dirt: mat('L2_Dirt', { map: T.dirt, rough: 1, color: [1.05, 0.92, 0.9, 1], mirror: true }),
   water: mat('L2_Water', { map: T.water, rough: 0.12, color: [0.85, 0.95, 1, 1], mirror: true }), lily: mat('L2_Lily', { map: T.lily, rough: 0.7, double: true }),
   dock: mat('L2_Dock', { map: T.dock, rough: 0.85 }), stone: mat('L2_Stone', { map: T.stone, rough: 0.9, color: [1.12, 0.98, 0.82, 1] }),
   bark: mat('L2_Bark', { map: T.bark, rough: 0.95, mirror: true }), leaves: mat('L2_Leaves', { map: T.foliage, rough: 0.9 }),
   pine: mat('L2_Pine', { map: T.pine, rough: 0.9 }), log: mat('L2_Log', { map: T.log, rough: 0.95 }),
-  purple: mat('L2_FlowerPurple', { color: [0.62, 0.5, 0.92, 1], rough: 0.8, double: true }), pink: mat('L2_FlowerPink', { color: [0.98, 0.62, 0.78, 1], rough: 0.8, double: true }),
-  white: mat('L2_FlowerWhite', { color: [0.98, 0.96, 0.9, 1], rough: 0.8, double: true }), stem: mat('L2_Stem', { color: [0.35, 0.55, 0.25, 1], rough: 0.9 }),
+  purple: mat('L2_FlowerPurple', { color: [0.66, 0.58, 0.86, 1], rough: 0.85, double: true }), pink: mat('L2_FlowerPink', { color: [0.98, 0.62, 0.78, 1], rough: 0.8, double: true }),
+  white: mat('L2_FlowerWhite', { color: [0.98, 0.96, 0.9, 1], rough: 0.8, double: true }), stem: mat('L2_Stem', { color: [0.42, 0.55, 0.32, 1], rough: 0.9, double: true }),
 };
 function addMesh(name, geo, material, parent = island) {
   const g = geo.index ? geo : geo; clean(g); if (!g.attributes.normal) g.computeVertexNormals();
@@ -277,6 +310,16 @@ function addMesh(name, geo, material, parent = island) {
   const node = doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)); parent.addChild(node); return node;
 }
 // keep the names the game knows: Grass_Top (ground, grass for digging), Island_Base (dirt), Stepping_Stones (walkable stones)
+// the reference look replaces the sheet textures
+Object.assign(M, {
+  grass: refMat('L2_Grass', 'grass', { rough: 1, nScale: 0.9 }), dirt: refMat('L2_Dirt', 'dirt', { rough: 1 }),
+  water: refMat('L2_Water', 'water', { rough: 0.08, nScale: 0.6, mirror: true }), stone: refMat('L2_Stone', 'stone', { rough: 0.95, nScale: 1.2 }),
+  bark: refMat('L2_Bark', 'bark', { rough: 0.95, nScale: 1.6 }), leaves: refMat('L2_Leaves', 'leaves', { rough: 0.95, nScale: 1.3 }),
+  pine: refMat('L2_Pine', 'pine', { rough: 1, nScale: 0.8 }), log: refMat('L2_Log', 'bark', { rough: 0.95, nScale: 1.4, color: [0.92, 0.88, 0.86, 1] }),
+  dock: refMat('L2_Dock', 'fence', { rough: 0.9 }), fence: refMat('L2_Fence', 'fence', { rough: 0.9 }), stump: refMat('L2_Stump', 'stump', { rough: 0.95, nScale: 1.4 }),
+  rings: refMat('L2_Rings', 'rings', { rough: 0.9 }), footing: refMat('L2_Footing', 'footing', { rough: 0.95, nScale: 1.2 }),
+  cherry: refMat('L2_Cherry', 'cherry', { rough: 0.95, nScale: 1.3 }), cloud: refMat('L2_Cloud', 'cloud', { rough: 1, nScale: 1.4 }),
+});
 addMesh('Grass_Top', grass, M.grass);
 addMesh('Island_Base', base, M.dirt);
 addMesh('Stepping_Stones', merge(stones), M.stone);
@@ -287,12 +330,30 @@ addMesh('Redwood_Trunks', merge([...trunks, ...pineTrunks]), M.bark);
 addMesh('Redwood_Foliage', merge(leaves), M.leaves);
 addMesh('Pines', merge(pines), M.pine);
 addMesh('Fallen_Logs', merge(logs), M.log);
+if (logEnds.length) addMesh('Log_Ends', merge(logEnds), M.rings);
+addMesh('Stumps', merge(stumpSides), M.stump);
+addMesh('Stump_Tops', merge(stumpTops), M.rings);
+addMesh('House_Footing', merge(footing), M.footing);
+if (leafBlades.length) addMesh('Flower_Leaves', merge(leafBlades), M.stem);
 for (const c of ['purple', 'pink', 'white', 'stem']) { const gs = fl.filter((f) => f[1] === c).map((f) => f[0]); if (gs.length) addMesh('Flowers_' + c, merge(gs), M[c]); }
 
 // clouds and lanterns move out past the new edge; clouds grow so the sea still reads as a sea
+// Level 1 pieces get the reference textures: new UVs suited to tiling maps
+function reUV(node, mode, su = 1, sv = 1) {
+  const mesh = node.getMesh(); if (!mesh) return;
+  for (const prim of mesh.listPrimitives()) { const pa = prim.getAttribute('POSITION'), N = pa.getCount(), uv = new Float32Array(N * 2), v = [0, 0, 0];
+    const mn = pa.getMin([]), mx = pa.getMax([]), c = [0, 1, 2].map((k) => (mn[k] + mx[k]) / 2);
+    for (let i = 0; i < N; i++) { pa.getElement(i, v); const x = v[0] - c[0], y = v[1] - c[1], z = v[2] - c[2];
+      if (mode === 'cyl') { uv[i * 2] = (Math.atan2(z, x) / Math.PI * 0.5 + 0.5) * su; uv[i * 2 + 1] = v[1] * sv; }
+      else if (mode === 'sph') { const r = Math.hypot(x, y, z) || 1; uv[i * 2] = (Math.atan2(z, x) / Math.PI * 0.5 + 0.5) * su; uv[i * 2 + 1] = (Math.acos(Math.max(-1, Math.min(1, y / r))) / Math.PI) * sv; }
+      else { uv[i * 2] = (v[0] + v[2]) * su; uv[i * 2 + 1] = v[1] * sv; } }
+    prim.setAttribute('TEXCOORD_0', doc.createAccessor().setArray(uv).setType('VEC2').setBuffer(buf)); } }
+for (const [name, mode, m, su, sv] of [['Tree_Trunk', 'cyl', M.bark, 3, 1.1], ['Tree_Canopy', 'sph', M.cherry, 6, 4], ['Fence_L', 'plan', M.fence, 3, 2.5], ['Fence_R', 'plan', M.fence, 3, 2.5]]) {
+  const nd = byName(name); if (!nd || !nd.getMesh()) continue; reUV(nd, mode, su, sv); for (const p of nd.getMesh().listPrimitives()) p.setMaterial(m); }
 // clouds: a full ring of puffs hugging the base, tops just under the grass rim (as in the turnaround video)
 const clouds = byName('Clouds'), ct = clouds.getTranslation();
 const cl = clouds.listChildren().filter((n) => n.getMesh() && /^Cloud_/.test(n.getName()));
+for (const n of cl) { reUV(n, 'sph', 5, 3); for (const p of n.getMesh().listPrimitives()) p.setMaterial(M.cloud); }   // cauliflower-textured puffs
 const NC = 36; let k0 = cl.length;
 while (cl.length < NC) { const src = cl[cl.length % k0], c = doc.createNode('Cloud_' + String(cl.length + 1).padStart(2, '0')).setMesh(src.getMesh()).setExtras(src.getExtras()); clouds.addChild(c); cl.push(c); }
 const cbox = (() => { const a = cl[0].getMesh().listPrimitives()[0].getAttribute('POSITION'); return [a.getMin([]), a.getMax([])]; })();

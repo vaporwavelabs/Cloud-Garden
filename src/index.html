@@ -50,6 +50,10 @@
     touch-action:none;-webkit-user-select:none;user-select:none}
   #sproutViewLabel.cycle{cursor:pointer}
   #sproutViewActs{display:flex;gap:6px;flex-wrap:wrap}
+  #sproutViewChips{display:flex;gap:6px;flex-wrap:wrap;flex-basis:100%}
+  #sproutViewChips[hidden]{display:none}
+  #sproutViewChips button,#sproutViewPov{margin:0;padding:6px 10px;border-radius:999px;border:1.5px solid var(--rim);background:linear-gradient(160deg,rgba(255,255,255,.62),rgba(215,208,232,.5));backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);color:var(--ink);font:800 13px/1.2 inherit}
+  #sproutViewChips button.on{background:#fff;box-shadow:0 0 0 2px rgba(120,200,120,.7)}
   #sproutViewActs button{margin:0;padding:6px 10px;border-radius:999px;border:1.5px solid var(--rim);background:linear-gradient(160deg,rgba(255,255,255,.62),rgba(215,208,232,.5));backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);
     box-shadow:0 6px 16px rgba(60,40,90,.16),inset 0 1px 0 rgba(255,255,255,.9);font:800 12px/1 Nunito,system-ui,sans-serif;color:var(--ink);touch-action:none}
   #sproutEmote{position:fixed;z-index:21;left:0;top:0;margin:0;font-size:28px;line-height:1;pointer-events:none;transform:translate(-50%,-120%);opacity:0;transition:none;filter:drop-shadow(0 4px 6px rgba(60,40,90,.28))}
@@ -172,7 +176,7 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = 'ed1ef64b76';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = 'c90dfe537e';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' } };
@@ -720,7 +724,8 @@
 <button id="sproutViewBtn" type="button" aria-label="View sprout" title="View Sprout" aria-pressed="false" disabled><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V11"/><path d="M12 14c-3.2-1.2-5.2-3.6-5.5-7.2 3.4.2 6 2.2 7 5.2"/><path d="M12 13c3-1.4 5.2-3.8 5.6-7.4-3.5.3-6 2.4-6.8 5.4"/><circle cx="12" cy="8.2" r="1.15" fill="#fff" stroke="none"/></svg></button>
 <div id="sproutViewHud" hidden>
   <button type="button" id="sproutViewLabel" hidden></button>
-  <div id="sproutViewActs"><button type="button" data-act="pet">Pet</button><button type="button" data-act="poke">Poke</button><button type="button" data-act="feed">Feed</button></div>
+  <div id="sproutViewActs"><button type="button" data-act="pet">Pet</button><button type="button" data-act="poke">Poke</button><button type="button" data-act="feed">Feed</button><button type="button" id="sproutViewPov">🎥 Follow</button></div>
+  <div id="sproutViewChips" hidden></div>
 </div>
 <div id="sproutEmote" hidden aria-hidden="true"></div>
 <div id="scrim"></div>
