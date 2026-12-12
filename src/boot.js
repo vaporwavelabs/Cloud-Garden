@@ -80,7 +80,7 @@
       var m = $('.meter'); if (m) m.setAttribute('aria-valuenow', Math.round(L.shown * 100));
       if (!L.done) requestAnimationFrame(tick);
     })();
-    setInterval(function () { if (!L.done && !L.failed && !note) { tip = (tip + 1) % TIPS.length; setMsg(TIPS[tip]); } }, 2600);
+    setInterval(function () { if (!L.done && !L.failed && !note && pickDone) { tip = (tip + 1) % TIPS.length; setMsg(TIPS[tip]); } }, 2600);
     // a slow creep only while the island compiles (after the downloads), so the bar never looks frozen there
     setInterval(function () { if (!L.done && B.stage === 'start' && L.target < 0.97) L.target = Math.min(0.97, L.target + 0.003); }, 250);
     $('.retry').onclick = function () { if (retryNow) retryNow(); else location.reload(); };
@@ -91,6 +91,17 @@
 
   // ---------------------------------------------------------------- "who is playing" on the launcher
   var whoOpen = false;
+  // ---------------------------------------------------------------- level picker: chosen BEFORE any island downloads
+  // (the game code loads meanwhile; only the picked island's model is fetched). ?level=N skips the question.
+  var LEVEL_INFO = { 1: { name: 'Cherry Hill', icon: '🌸' }, 2: { name: 'Redwood Pond', icon: '🌲' } };
+  var pickResolve, pickDone = false;
+  var levelPicked = new Promise(function (r) { pickResolve = r; });
+  function chooseLevel(n) {
+    if (pickDone) return; pickDone = true;
+    B.level = n; MODELS = MODELS_BY_LEVEL[n] || MODELS_BY_LEVEL[1]; lsSet('sg.level', String(n));
+    setMsg('Loading the ' + LEVEL_INFO[n].name + ' island…'); document.documentElement.classList.remove('cg-picking');
+    renderWho(); pickResolve(n);
+  }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function renderWho() {
     var box = $('.who'); if (!box || !B.profiles) return;
@@ -109,18 +120,22 @@
       sw.onclick = function () { whoOpen = !whoOpen; renderWho(); };
       line.appendChild(document.createTextNode(' · ')); line.appendChild(sw); box.appendChild(line);
     }
-    var unl = P.unlocked(), cur = B.level || P.level();
-    var lv = el('div', 'who-levels'); lv.appendChild(el('span', 'who-sub', 'Island'));
+    var unl = P.unlocked(), cur = pickDone ? B.level : P.level();
+    var lv = el('div', 'who-levels' + (pickDone ? '' : ' picking'));
+    if (!pickDone) { lv.appendChild(el('div', 'who-pick-t', 'Choose your island')); if (!L.failed && note !== 'offline') setMsg('Pick an island to start'); }
+    else lv.appendChild(el('span', 'who-sub', 'Island'));
     for (var n = 1; n <= MAX_LEVEL; n++) (function (n) {
-      var locked = n > unl && !(+Q.get('level') === n);
-      var b = el('button', 'who-chip lvl' + (n === cur ? ' on' : ''), (locked ? '🔒 ' : '') + 'Level ' + n); b.type = 'button';
+      var locked = n > unl && !(+Q.get('level') === n), info = LEVEL_INFO[n];
+      var b = el('button', 'who-chip lvl' + (n === cur ? ' on' : '') + (locked ? ' locked' : '')); b.type = 'button';
+      if (!pickDone) { b.appendChild(el('span', 'lv-i', locked ? '🔒' : info.icon)); b.appendChild(el('span', 'lv-n', 'Level ' + n)); b.appendChild(el('span', 'lv-s', locked ? 'Grow a Sprout to level ' + n : info.name)); }
+      else b.textContent = (locked ? '🔒 ' : '') + 'Level ' + n;
       b.setAttribute('aria-pressed', n === cur ? 'true' : 'false');
       if (locked) { b.disabled = true; b.title = 'Unlocks when a Sprout reaches level ' + n; }
+      else if (!pickDone) b.onclick = function () { chooseLevel(n); };
       else if (n !== cur) b.onclick = function () { setMsg('Going to the Level ' + n + ' island…'); P.setLevel(n); };
       lv.appendChild(b);
     })(n);
-    if (unl > 1 || cur > 1) box.appendChild(lv);
-    else { var hintL = el('div', 'who-sub small', 'Level 2 island unlocks when a Sprout reaches level 2.'); if (me.name && P.returning()) box.appendChild(hintL); }
+    box.appendChild(lv);
     if (whoOpen || (!me.name && others.length)) {
       var list = el('div', 'who-list');
       others.forEach(function (p) {
@@ -431,14 +446,15 @@
   // ---------------------------------------------------------------- start: code first, then the island
   function start() {
     B.stage = 'code';
-    B.level = P.level(); MODELS = MODELS_BY_LEVEL[B.level] || MODELS_BY_LEVEL[1];
+    if (+Q.get('level') >= 1 && +Q.get('level') <= MAX_LEVEL) chooseLevel(P.level());
+    else { document.documentElement.classList.add('cg-picking'); setMsg('Choose your island'); }
     var t0 = performance.now();
     var dev = Q.has('dev');
     var code = dev ? Promise.reject(new Error('dev')) : B.fetchAsset(APP, { onProgress: function (g, t) { if (t) B.launcher.progress(0.02 + 0.26 * g / t); }, label: 'code' })
       .then(function (buf) {
         var secs = (performance.now() - t0) / 1000;
         if (buf.byteLength > 200000 && secs > 0.25) { net.kbps = net.kbps || buf.byteLength / 1000 / secs; lsSet('cg.kbps', String(Math.round(net.kbps))); }
-        return pickIsland().then(function (lite) {
+        return levelPicked.then(pickIsland).then(function (lite) {
           B.lite = lite; B.islandUrl = lite ? MODELS.lite : MODELS.full; B.stage = 'island';
           return P.ready.then(function () { gameStarted = true; renderWho(); return import(URL.createObjectURL(new Blob([buf], { type: 'text/javascript' }))); });
         });
@@ -446,7 +462,7 @@
     code.catch(function (e) {
       if (!dev && !(e && e.permanent)) throw e;
       // no bundle here (a development copy): load the modules directly
-      return pickIsland().then(function (lite) { B.lite = lite; B.islandUrl = lite ? MODELS.lite : MODELS.full; B.stage = 'island'; return P.ready; })
+      return levelPicked.then(pickIsland).then(function (lite) { B.lite = lite; B.islandUrl = lite ? MODELS.lite : MODELS.full; B.stage = 'island'; return P.ready; })
         .then(function () { gameStarted = true; renderWho(); return import('./main.js'); });
     }).then(function () {
       B.stage = 'start';
