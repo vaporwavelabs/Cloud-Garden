@@ -67,15 +67,15 @@ async function lilyTex() {   // a round pad cut from the pond, with the water ou
   const buf = await sharp(out, { raw: info }).jpeg({ quality: 88 }).toBuffer(); writeFileSync(join(OUTDIR, 'l2tex', 'lily.jpg'), buf); return buf;
 }
 const TEX = {
-  grass: await crop([70, 80, 515, 435], 512, 512, 'grass.jpg'),
+  grass: await crop([70, 80, 515, 435], 512, 512, 'grass.jpg', { modulate: { brightness: 1.12, saturation: 1.25, hue: 8 } }),
   bark: await crop([48, 478, 182, 690], 256, 512, 'bark.jpg'),
   dirt: await crop([45, 818, 150, 905], 256, 256, 'dirt.jpg'),
-  water: await crop([1052, 524, 1118, 598], 256, 256, 'water.jpg'),
-  stone: await crop([1612, 224, 1680, 286], 128, 128, 'stone.jpg'),
+  water: await crop([1052, 524, 1118, 598], 256, 256, 'water.jpg', { modulate: { brightness: 1.45, saturation: 1.1, hue: -12 } }),
+  stone: await crop([1612, 224, 1680, 286], 128, 128, 'stone.jpg', { modulate: { brightness: 1.15 } }),
   dock: await crop([975, 492, 1040, 600], 128, 256, 'dock.jpg'),
   log: await crop([1392, 88, 1712, 128], 512, 64, 'log.jpg'),
-  foliage: await crop([1450, 222, 1530, 290], 256, 256, 'foliage_green.jpg', { modulate: { hue: 115, saturation: 0.75, brightness: 0.72 } }),
-  pine: await crop([1450, 222, 1530, 290], 256, 256, 'pine.jpg', { modulate: { hue: 125, saturation: 0.6, brightness: 0.5 } }),
+  foliage: await crop([1450, 222, 1530, 290], 256, 256, 'foliage_green.jpg', { modulate: { hue: 92, saturation: 1.35, brightness: 0.82 } }),
+  pine: await crop([1450, 222, 1530, 290], 256, 256, 'pine.jpg', { modulate: { hue: 125, saturation: 0.75, brightness: 0.62 } }),
   pink: await crop([1450, 222, 1530, 290], 256, 256, 'foliage_pink.jpg'),
   lily: await lilyTex(),
 };
@@ -90,25 +90,26 @@ const merge = (list) => mergeGeometries(list.map(clean), false);
 // ---- grass top: polar grid out to the rolled edge
 function buildGrass() {
   const NA = 220, NR = 64, pos = [], uv = [], idx = [];
-  for (let j = 0; j <= NR; j++) {
-    const s = j / NR * 1.02;
+  const RIM = [[1.018, -0.035], [1.03, -0.09], [1.034, -0.16], [1.028, -0.23], [1.016, -0.28]];   // rounded mossy lip
+  for (let j = 0; j <= NR + RIM.length; j++) {
+    const s = Math.min(1, j / NR);
     for (let i = 0; i <= NA; i++) {
       const th = i / NA * Math.PI * 2, R = edgeR(th);
-      const x = C.x + Math.cos(th) * R * Math.min(s, 1.0) * (s > 1 ? 1.012 : 1), z = C.z + Math.sin(th) * R * Math.min(s, 1.0) * (s > 1 ? 1.012 : 1);
-      let y = groundY(x, z); if (s > 1) y -= 0.07;
-      pos.push(x, y, z); uv.push(x * 0.42, z * 0.42);
+      let x = C.x + Math.cos(th) * R * s, z = C.z + Math.sin(th) * R * s, y = groundY(x, z);
+      if (j > NR) { const [k, dy] = RIM[j - NR - 1], w = 1 + 0.012 * Math.sin(th * 23); x = C.x + Math.cos(th) * R * k * w; z = C.z + Math.sin(th) * R * k * w; y = groundY(C.x + Math.cos(th) * R, C.z + Math.sin(th) * R) + dy; }
+      pos.push(x, y, z); uv.push(x * 0.42, z * 0.42 + (j > NR ? (j - NR) * 0.06 : 0));
     }
   }
-  for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + NA + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  for (let j = 0; j < NR + RIM.length; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + NA + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
   return geoFrom(pos, uv, idx);
 }
 // ---- dirt edge + underside: lumpy bulging cliff that tapers to a rounded bottom
 function buildBase() {
-  const NA = 440, prof = [[1.012, -0.07], [1.045, -0.2], [1.06, -0.42], [1.035, -0.66], [0.96, -0.86], [0.84, -1.12], [0.66, -1.45], [0.45, -1.78], [0.24, -2.05], [0.06, -2.22], [0.0, -2.25]];
+  const NA = 440, prof = [[1.012, -0.26], [1.02, -0.36], [1.012, -0.5], [0.97, -0.66], [0.88, -0.84], [0.72, -1.05], [0.52, -1.25], [0.3, -1.42], [0.1, -1.52], [0.0, -1.54]];
   const pos = [], uv = [], idx = [], NP = prof.length;
   for (let j = 0; j < NP; j++) for (let i = 0; i <= NA; i++) {
     const th = i / NA * Math.PI * 2, R = edgeR(th), [k, dy] = prof[j];
-    const lump = j > 0 && j < NP - 1 ? 1 + 0.05 * Math.abs(Math.sin(th * 21 + j * 0.9)) * (j < 5 ? 1 : 0.5) + 0.03 * (vnoise(th * 6, j * 0.6) - 0.5) : 1;
+    const lump = j > 0 && j < NP - 1 ? 1 + 0.035 * Math.abs(Math.sin(th * 21 + j * 0.9)) * (j < 5 ? 1 : 0.5) + 0.03 * (vnoise(th * 6, j * 0.6) - 0.5) : 1;
     const x = C.x + Math.cos(th) * R * k * lump, z = C.z + Math.sin(th) * R * k * lump;
     const top = groundY(C.x + Math.cos(th) * R, C.z + Math.sin(th) * R);
     const y = top + dy - (j > 2 ? 0.08 * (vnoise(th * 5, 3) - 0.5) : 0);
@@ -144,20 +145,23 @@ function buildDock() {
 }
 // ---- stone path tiles along curves
 function stoneTile(x, z, r, rot) {
-  const N = 10, pos = [], uv = [], idx = [], h = 0.03, y0 = groundY(x, z) + 0.004;
+  const N = 8, pos = [], uv = [], idx = [], h = 0.022, y0 = groundY(x, z) + 0.004;
   const rad = []; for (let i = 0; i < N; i++) rad.push(r * (0.82 + rnd() * 0.22));
   pos.push(x, y0 + h, z); uv.push(0.5, 0.5);
-  const ca = Math.cos(rot), sa = Math.sin(rot), P = (t, k) => { const ex = Math.cos(t) * k * 0.62, ez = Math.sin(t) * k * 1.0; return [x + ex * ca - ez * sa, z + ex * sa + ez * ca]; };
+  const ca = Math.cos(rot), sa = Math.sin(rot), P = (t, k) => { const ex = Math.cos(t) * k * 0.78, ez = Math.sin(t) * k * 1.0; return [x + ex * ca - ez * sa, z + ex * sa + ez * ca]; };
   for (let i = 0; i < N; i++) { const t = i / N * Math.PI * 2, [px, pz] = P(t, rad[i] * 0.9); pos.push(px, y0 + h, pz); uv.push(0.5 + Math.cos(t) * 0.45, 0.5 + Math.sin(t) * 0.45); }
   for (let i = 0; i < N; i++) { const t = i / N * Math.PI * 2, [px, pz] = P(t, rad[i]); pos.push(px, y0 - 0.01, pz); uv.push(0.5 + Math.cos(t) * 0.5, 0.5 + Math.sin(t) * 0.5); }
   for (let i = 0; i < N; i++) { const a = 1 + i, b = 1 + (i + 1) % N; idx.push(0, b, a); idx.push(a, b, N + b, a, N + b, N + a); }
   return geoFrom(pos, uv, idx);
 }
-function stonesAlong(pts, spacing = 0.3, r = 0.12, out = [], skip = null) {
+function stonesAlong(pts, spacing = 0.3, r = 0.12, out = [], skip = null) {   // a paved path: flagstones packed two abreast, rows staggered
   const curve = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), pts.closed);
-  const L = curve.getLength(), n = Math.floor(L / spacing);
-  for (let i = 0; i <= n; i++) { const p = curve.getPointAt(i / Math.max(1, n)); if (!insideIsland(p.x, p.z, 0.97) || pondS(p.x, p.z) < 1.15) continue; if (skip && skip(p.x, p.z)) continue;
-    const tg = curve.getTangentAt(i / Math.max(1, n)); out.push(stoneTile(p.x + rr(-0.015, 0.015), p.z + rr(-0.015, 0.015), r * rr(0.85, 1.1), Math.atan2(tg.z, tg.x) + rr(-0.15, 0.15))); STONES.push([p.x, p.z]); }
+  const step = r * 1.35, L = curve.getLength(), n = Math.floor(L / step), half = r * 0.95;
+  for (let i = 0; i <= n; i++) { const u = i / Math.max(1, n), p = curve.getPointAt(u), tg = curve.getTangentAt(u), nx = -tg.z, nz = tg.x, rot = Math.atan2(tg.z, tg.x);
+    for (const [o, k] of (i % 2 ? [[-half * 0.6, 1], [half * 0.6, 1]] : [[0, 1], [-half * 1.2, 0.62], [half * 1.2, 0.62]])) {
+      const x = p.x + nx * o + rr(-0.01, 0.01), z = p.z + nz * o + rr(-0.01, 0.01);
+      if (!insideIsland(x, z, 0.965) || pondS(x, z) < 1.13) continue; if (skip && skip(x, z)) continue;
+      out.push(stoneTile(x, z, r * k * rr(0.8, 1.0), rot + Math.PI / 2 + rr(-0.35, 0.35))); STONES.push([x, z]); } }
   return out;
 }
 const STONES = [];
@@ -214,11 +218,11 @@ const lilies = []; for (const [u, v, r] of [[-0.95, 0.15, 0.13], [-0.7, -0.35, 0
 const stones = [];
 const ring = []; for (let i = 0; i < 40; i++) { const t = i / 40 * Math.PI * 2; ring.push([POND.x + Math.cos(t) * POND.a * 1.3, POND.z + Math.sin(t) * POND.b * 1.45]); } ring.closed = true;
 const nearDock = (x, z) => Math.hypot(x + 0.33, z - 1.55) < 0.32;
-stonesAlong(ring, 0.27, 0.14, stones, nearDock);
-stonesAlong([[1.1, 1.0], [1.0, 1.25], [0.8, 1.45]], 0.24, 0.115, stones);                       // from the door to the ring
-stonesAlong([[0.2, 4.6], [0.35, 5.0], [0.25, 5.35], [0.4, 5.7]], 0.26, 0.13, stones);            // front path to the edge
-stonesAlong([[-2.2, -0.5], [-3.5, 0.4], [-3.95, 1.9], [-3.4, 3.6], [-2.1, 4.7], [-0.6, 5.2], [0.2, 5.25]], 0.25, 0.12, stones);   // left loop
-stonesAlong([[1.75, 0.65], [2.7, 1.5], [2.75, 2.9], [2.1, 3.9], [1.6, 4.3]], 0.25, 0.12, stones);  // right loop
+stonesAlong(ring, 0, 0.095, stones, nearDock);
+stonesAlong([[1.1, 1.0], [1.0, 1.25], [0.8, 1.45]], 0, 0.09, stones);                       // from the door to the ring
+stonesAlong([[0.2, 4.6], [0.35, 5.0], [0.25, 5.35], [0.4, 5.7]], 0, 0.1, stones);            // front path to the edge
+stonesAlong([[-2.2, -0.5], [-3.5, 0.4], [-3.95, 1.9], [-3.4, 3.6], [-2.1, 4.7], [-0.6, 5.2], [0.2, 5.25]], 0, 0.09, stones);   // left loop
+stonesAlong([[1.75, 0.65], [2.7, 1.5], [2.75, 2.9], [2.1, 3.9], [1.6, 4.3]], 0, 0.09, stones);  // right loop
 const trunks = [], leaves = [], pines = [], pineTrunks = [];
 redwood(-3.15, 1.55, 4.1, 0.46, trunks, leaves);    // left front (big)
 redwood(-2.85, -0.75, 3.4, 0.28, trunks, leaves);   // left back
@@ -228,6 +232,9 @@ redwood(-1.7, -1.95, 2.9, 0.2, trunks, leaves);     // behind the cherry tree
 redwood(1.55, -1.95, 3.1, 0.22, trunks, leaves);    // behind the house
 redwood(3.55, -1.1, 2.7, 0.2, trunks, leaves);
 for (const [x, z, h] of [[-1.05, -2.15, 1.5], [-0.35, -2.3, 1.2], [0.6, -2.2, 1.35], [2.4, -1.9, 1.6], [-2.45, -1.75, 1.7], [-3.7, -0.1, 1.3], [3.9, 0.35, 1.25], [4.1, 2.9, 1.1], [-4.15, 3.0, 1.0]]) pine(x, z, h, pines, pineTrunks);
+// stumps: short flared trunks cut flat
+for (const [x, z, h, r] of [[-1.95, -1.15, 0.34, 0.17], [2.0, -1.45, 0.28, 0.15]]) {
+  const y0 = groundY(x, z) - 0.04, g = new THREE.CylinderGeometry(r * 0.85, r * 1.25, h, 14, 2); jitter(g, 0.05); g.translate(x, y0 + h / 2, z); trunks.push(g); TREES.push({ x, z, r: r * 1.2 }); }
 const logs = [];
 for (const [x, z, a, L] of [[-2.05, 0.85, 1.25, 1.05], [-2.5, 2.4, 1.0, 1.1], [-1.75, 3.15, 1.85, 1.05], [-2.05, 1.85, 0.25, 0.8], [1.2, 4.5, 2.2, 0.9], [2.25, 3.0, 0.6, 0.95], [2.05, 0.6, 2.4, 0.9], [-1.35, 0.25, 1.35, 0.85], [3.0, 3.9, 1.2, 0.7]]) fallenLog(x, z, a, L, logs);
 const fl = [];
@@ -283,14 +290,19 @@ addMesh('Fallen_Logs', merge(logs), M.log);
 for (const c of ['purple', 'pink', 'white', 'stem']) { const gs = fl.filter((f) => f[1] === c).map((f) => f[0]); if (gs.length) addMesh('Flowers_' + c, merge(gs), M[c]); }
 
 // clouds and lanterns move out past the new edge; clouds grow so the sea still reads as a sea
+// clouds: a full ring of puffs hugging the base, tops just under the grass rim (as in the turnaround video)
 const clouds = byName('Clouds'), ct = clouds.getTranslation();
-for (const n of clouds.listChildren()) {
-  if (!n.getMesh()) continue;
-  const t = n.getTranslation(), lx = t[0] + ct[0], lz = t[2] + ct[2], dx = lx - C.x, dz = lz - C.z, d = Math.hypot(dx, dz), th = Math.atan2(dz, dx);
-  let nx = lx, nz = lz;
-  if (d > 0.9) { const nd = Math.max(edgeR(th) + 0.25, edgeR(th) * 0.55 + d * 0.95); nx = C.x + dx / d * nd; nz = C.z + dz / d * nd; }
-  n.setTranslation([nx - ct[0], t[1] - 0.55, nz - ct[2]]); n.setScale([1.75, 1.45, 1.75]);
-}
+const cl = clouds.listChildren().filter((n) => n.getMesh() && /^Cloud_/.test(n.getName()));
+const NC = 36; let k0 = cl.length;
+while (cl.length < NC) { const src = cl[cl.length % k0], c = doc.createNode('Cloud_' + String(cl.length + 1).padStart(2, '0')).setMesh(src.getMesh()).setExtras(src.getExtras()); clouds.addChild(c); cl.push(c); }
+const cbox = (() => { const a = cl[0].getMesh().listPrimitives()[0].getAttribute('POSITION'); return [a.getMin([]), a.getMax([])]; })();
+console.log('cloud mesh box', cbox.map((v) => v.map((x) => +x.toFixed(2))));
+cl.forEach((n, i) => {
+  const th = i / NC * Math.PI * 2 + rr(-0.06, 0.06), R = edgeR(th), inner = i % 2 === 0;
+  const d = R * (inner ? 1.02 : 1.1) + rr(-0.05, 0.05), x = C.x + Math.cos(th) * d, z = C.z + Math.sin(th) * d;
+  const sc = inner ? rr(0.46, 0.56) : rr(0.52, 0.64);
+  n.setTranslation([x - ct[0], GROUND_Y - (inner ? 1.0 : 0.88) + rr(-0.05, 0.04) - ct[1], z - ct[2]]); n.setScale([sc, sc * rr(0.75, 0.9), sc]); n.setRotation([0, Math.sin(th / 2 + i), 0, Math.cos(th / 2 + i)].map((v, k, a) => v / Math.hypot(a[1], a[3])));
+});
 const lan = byName('Lanterns'), lt = lan.getTranslation();
 for (const n of lan.listChildren()) { const t = n.getTranslation(), lx = t[0] + lt[0], lz = t[2] + lt[2], dx = lx - C.x, dz = lz - C.z, d = Math.hypot(dx, dz) || 1, nd = Math.max(d * 1.6, 4.6);
   n.setTranslation([C.x + dx / d * nd - lt[0], t[1] + 0.9, C.z + dz / d * nd - lt[2]]); }
