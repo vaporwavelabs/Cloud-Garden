@@ -28,8 +28,11 @@ CROPS = {   # output size = the crop's shape in the world (ground crops are un-f
     'dirt':    (ISL,   (130, 1262, 250, 1318),  (256, 128), 2.0, True),
 }
 
-ALBEDO = {  # crops keep their own colour (that is the reference look); only the split-wood face is derived (pale inner wood)
-    'split': (206, 166, 122), 'grass': (117, 108, 46), 'bark': (100, 64, 47), 'stone': (200, 180, 152), 'pine': (66, 86, 62),   # grass, bark, stone, pine: blue pulled down to offset the sky fill (measured)
+ALBEDO = {  # lit colour sampled from the sunny side of each surface in the references (sRGB); the game's light and
+    # tone curve then shade it (the flat "measured mean" colours tested worse: dull grass, white stones)
+    'grass': (150, 162, 72), 'water': (92, 192, 196), 'pine': (78, 110, 62),
+    'bark': (122, 82, 58), 'stump': (112, 72, 46), 'fence': (136, 90, 54),
+    'footing': (156, 150, 144), 'dirt': (152, 108, 86), 'cherry': (226, 152, 162), 'split': (206, 166, 122), 'stone': (198, 180, 152),
 }
 
 def seamless(a, f=0.2):
@@ -93,7 +96,7 @@ Image.fromarray(normal_map(hrgb, 6.0)).save(os.path.join(OUT, 'cloud_n.jpg'), qu
 # enough to cut, so build it like the clouds from packed domes, coloured from the reference crowns
 h = cauliflower(512, seed=9)
 ao = np.clip(h * 1.3, 0, 1) ** 0.8
-tip = np.array([158, 158, 84], np.float32); gap = np.array([58, 60, 30], np.float32)
+tip = np.array([186, 184, 104], np.float32); gap = np.array([84, 86, 44], np.float32)
 col = gap[None, None] + (tip - gap)[None, None] * ao[..., None]
 Image.fromarray(col.astype(np.uint8)).save(os.path.join(OUT, 'leaves.jpg'), quality=90)
 hh = (h * 255).astype(np.uint8); Image.fromarray(normal_map(np.dstack([hh, hh, hh]).astype(np.float32), 5.0)).save(os.path.join(OUT, 'leaves_n.jpg'), quality=92)

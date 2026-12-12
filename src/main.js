@@ -86,9 +86,10 @@ controls.addEventListener('end', () => {
 // ------------------------------------------------------------------ look: Game Dev's day/night lighting + weather (lighting/, weather/)
 // lighting owns sky, env, key/rim/hemi lights, fog, god rays, bloom, tone mapping and the composer.
 // Level 2 matches clay-style reference renders: Neutral tone mapping keeps texture hues true (ACES crushes and reddens darks)
-const lighting = createLighting(renderer, scene, camera, { quality: Q.look, hours: 16, radius: 8, ...(LEVEL === 2 ? { toneMapping: THREE.NeutralToneMapping } : {}) });
+const lighting = createLighting(renderer, scene, camera, { quality: Q.look, hours: 16, radius: 8, ...(LEVEL === 2 && params.has('studio') ? { toneMapping: THREE.NeutralToneMapping } : {}) });
 const L2_FILL = window.__l2fill = { hemi: 4.5, warm: new THREE.Color(1.0, 0.97, 0.94), ground: new THREE.Color(0.72, 0.7, 0.62), k: 0.6, sat: 0.85, key: 0.6, sunWhite: new THREE.Color(1.0, 0.96, 0.9), white: 0.75, fog: 0.4, exp: 1.35 };   // tuned by measuring 8 surfaces against the phone reference (tools: /tmp colour compare)   // soft near-white studio light, as in the references (the game's orange sun reddens every dark texture)
-function l2Light() { if (LEVEL !== 2) return; const h = lighting.hemiLight; h.intensity *= L2_FILL.hemi; h.color.lerp(L2_FILL.warm, L2_FILL.k); h.groundColor.lerp(L2_FILL.ground, L2_FILL.k);
+function l2Light() { if (LEVEL !== 2 || !params.has('studio')) return;   // the flat studio look tested worse (Thalrex); kept behind ?studio
+  const h = lighting.hemiLight; h.intensity *= L2_FILL.hemi; h.color.lerp(L2_FILL.warm, L2_FILL.k); h.groundColor.lerp(L2_FILL.ground, L2_FILL.k);
   lighting.keyLight.intensity *= L2_FILL.key; lighting.state.sat = L2_FILL.sat;
   renderer.toneMappingExposure *= L2_FILL.exp; lighting.keyLight.color.lerp(L2_FILL.sunWhite, L2_FILL.white); lighting.rimLight.color.lerp(L2_FILL.sunWhite, L2_FILL.white);
   const st = lighting.state; if (st.tint) st.tint.lerp(new THREE.Vector3(1, 1, 1), L2_FILL.white); if (st.fogD != null) st.fogD *= L2_FILL.fog; if (st.fog) st.fog.lerp(new THREE.Color(0.95, 0.92, 0.88), L2_FILL.white); }
@@ -284,7 +285,7 @@ function setupClouds(root) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); vec3 cotton = vec3(1.0, 0.962, 0.905);
           float fz = fract(sin(dot(floor(vMapUv * 900.0), vec2(12.9898, 78.233))) * 43758.5453);
-          diffuseColor.rgb = cotton * (${LEVEL === 2 ? '0.7 + 0.3' : '0.86 + 0.14'} * smoothstep(0.35, 0.8, lum)) * (0.95 + 0.1 * fz)${LEVEL === 2 ? ' * vec3(0.68, 0.63, 0.6)' : ''}; }`);
+          diffuseColor.rgb = cotton * (${LEVEL === 2 ? '0.7 + 0.3' : '0.86 + 0.14'} * smoothstep(0.35, 0.8, lum)) * (0.95 + 0.1 * fz); }`);
       sh.vertexShader = 'uniform float uTime; uniform vec4 uHits[4]; uniform float uAmps[4]; uniform float uR;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         for (int i = 0; i < 4; i++) { float t = uTime - uHits[i].w; if (t > 0.0 && t < 4.0) {
           float d = distance(position, uHits[i].xyz); float fall = exp(-d * d / (uR * uR));
@@ -331,7 +332,7 @@ function hitCloud(ci, worldPoint, strength, dirY = -1) {
   c.uniforms.uHits.value[k].set(local.x, local.y, local.z, simTime); c.uniforms.uAmps.value[k] = Math.min(0.35, 0.05 + strength * 0.08);
   c.v.y += dirY * strength * 0.25; c.v.x += (Math.random() - 0.5) * strength * 0.1; c.vs += strength * 0.08;
 }
-const CLOUD_FILL = { k: LEVEL === 2 ? 0.05 : 0.36 };   // Level 2: the studio fill already lights the clouds (measured too white)
+const CLOUD_FILL = { k: 0.36 };   // Level 2: the studio fill already lights the clouds (measured too white)
 function cloudLift() {   // warm fill light on the cloud sea (fakes soft subsurface scattering); fades with the sun, so night stays dark
   const sun = Math.min(1, Math.max(0, (lighting.state.sunUp ?? 1) * 1.6)), wx = lighting.weather || {};
   const e = CLOUD_FILL.k * sun * (1 - 0.5 * Math.max(wx.overcast || 0, wx.darken || 0));

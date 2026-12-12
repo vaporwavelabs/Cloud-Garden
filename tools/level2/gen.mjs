@@ -299,7 +299,7 @@ for (const n of ['Grass_Top', 'Island_Base', 'Waterfall', 'Stepping_Stones', 'Wa
 // recolour the house atlas by class, keeping the painted shading (door pink, windows, walls and stone stay)
 { const hn = byName('House'), hm = hn && hn.getMesh() && hn.getMesh().listPrimitives()[0].getMaterial(), bt = hm && hm.getBaseColorTexture();
   if (bt) { const { data, info } = await sharp(Buffer.from(bt.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const WOOD = [128, 86, 58], SHINGLE = [132, 88, 64], CREAM = [0.8, 0.73, 0.65];
+    const WOOD = [124, 90, 66], SHINGLE = [132, 88, 64], CREAM = [1.0, 0.98, 0.94];
     for (let i = 0; i < data.length; i += 3) { const r = data[i], g = data[i + 1], b = data[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mx < 30) continue;
       const sat = (mx - mn) / mx, v = mx / 255;
       if (sat < 0.2 && v > 0.8) { for (let c = 0; c < 3; c++) data[i + c] = Math.round(data[i + c] * CREAM[c]); continue; }   // walls: warmer, as measured
