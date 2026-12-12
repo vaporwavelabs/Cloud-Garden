@@ -11,7 +11,6 @@ import { createWeatherFx, STATES, windVector } from './weather/weatherFx.js';
 import { createLiveWeather, astro, localTime, compass } from './weather/liveWeather.js';
 import { WeatherCard3D } from './ui/weather-card.js';
 import { createBackdrop } from './ui/backdrop.js';
-import { createDof } from './engine/dof.js';
 import { createCardPanels, PANEL_NAMES } from './ui/card-panels.js';
 import { mountClockPicker } from './ui/views.js';
 import { createFpsChip } from './ui/fps-chip.js';
@@ -85,19 +84,7 @@ controls.addEventListener('end', () => {
 
 // ------------------------------------------------------------------ look: Game Dev's day/night lighting + weather (lighting/, weather/)
 // lighting owns sky, env, key/rim/hemi lights, fog, god rays, bloom, tone mapping and the composer.
-// Level 2 matches clay-style reference renders: Neutral tone mapping keeps texture hues true (ACES crushes and reddens darks)
-const lighting = createLighting(renderer, scene, camera, { quality: Q.look, hours: 16, radius: 8, ...(LEVEL === 2 && params.has('studio') ? { toneMapping: THREE.NeutralToneMapping } : {}) });
-const L2_FILL = window.__l2fill = { hemi: 4.5, warm: new THREE.Color(1.0, 0.97, 0.94), ground: new THREE.Color(0.72, 0.7, 0.62), k: 0.6, sat: 0.85, key: 0.6, sunWhite: new THREE.Color(1.0, 0.96, 0.9), white: 0.75, fog: 0.4, exp: 1.35 };   // tuned by measuring 8 surfaces against the phone reference (tools: /tmp colour compare)   // soft near-white studio light, as in the references (the game's orange sun reddens every dark texture)
-function l2Light() { if (LEVEL !== 2 || !params.has('studio')) return;   // the flat studio look tested worse (Thalrex); kept behind ?studio
-  const h = lighting.hemiLight; h.intensity *= L2_FILL.hemi; h.color.lerp(L2_FILL.warm, L2_FILL.k); h.groundColor.lerp(L2_FILL.ground, L2_FILL.k);
-  lighting.keyLight.intensity *= L2_FILL.key; lighting.state.sat = L2_FILL.sat;
-  renderer.toneMappingExposure *= L2_FILL.exp; lighting.keyLight.color.lerp(L2_FILL.sunWhite, L2_FILL.white); lighting.rimLight.color.lerp(L2_FILL.sunWhite, L2_FILL.white);
-  const st = lighting.state; if (st.tint) st.tint.lerp(new THREE.Vector3(1, 1, 1), L2_FILL.white); if (st.fogD != null) st.fogD *= L2_FILL.fog; if (st.fog) st.fog.lerp(new THREE.Color(0.95, 0.92, 0.88), L2_FILL.white); }
-// Level 2 look (reference renders): soft-edged shadows and depth of field on devices that can afford them
-const L2FX = LEVEL === 2 && gfx.report().tier !== 'low' && !params.has('nodof');
-if (LEVEL === 2) { renderer.shadowMap.type = THREE.PCFShadowMap; lighting.keyLight.shadow.radius = 5; lighting.keyLight.shadow.blurSamples = 16; }
-const dof = L2FX || params.has('dof') ? createDof(lighting, renderer, camera, { maxR: 7 }) : null;
-const dofFocus = new THREE.Vector3();
+const lighting = createLighting(renderer, scene, camera, { quality: Q.look, hours: 16, radius: 8 });
 const fx = createWeatherFx(scene, lighting, { quality: Q.look, swayPetals: false });   // autoRebake (watch: Island node) is set in attachModel once the GLB exists
 const FLUID_MAX = QUALITY.high.fluid, FLUID_R = 0.05;
 const fluidSim = new FluidSim(FLUID_MAX);
@@ -332,7 +319,7 @@ function hitCloud(ci, worldPoint, strength, dirY = -1) {
   c.uniforms.uHits.value[k].set(local.x, local.y, local.z, simTime); c.uniforms.uAmps.value[k] = Math.min(0.35, 0.05 + strength * 0.08);
   c.v.y += dirY * strength * 0.25; c.v.x += (Math.random() - 0.5) * strength * 0.1; c.vs += strength * 0.08;
 }
-const CLOUD_FILL = { k: 0.36 };   // Level 2: the studio fill already lights the clouds (measured too white)
+const CLOUD_FILL = { k: 0.36 };
 function cloudLift() {   // warm fill light on the cloud sea (fakes soft subsurface scattering); fades with the sun, so night stays dark
   const sun = Math.min(1, Math.max(0, (lighting.state.sunUp ?? 1) * 1.6)), wx = lighting.weather || {};
   const e = CLOUD_FILL.k * sun * (1 - 0.5 * Math.max(wx.overcast || 0, wx.darken || 0));
@@ -602,7 +589,7 @@ function step(dt) {
   card.update(camera, 0.62 + 0.38 * Math.min(1, (lighting.state.sunUp ?? 1) * 1.4), renderer.toneMappingExposure);
   if (backdrop) { const wx = lighting.weather || {}; backdrop.update({ sunUp: lighting.state.sunUp ?? 1, exposure: renderer.toneMappingExposure, overcast: wx.overcast, darken: wx.darken, fog: wx.fog, azimuth: Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z), gain: window.__bdGain }); }
   cloudLift();
-  lighting.update(dt); l2Light(); syncFluidLook();
+  lighting.update(dt); syncFluidLook();
 }
 function updateWind() {
   const ws = fx.getState(), kmh = ws.windSpeed + (fx.current.windBoost || 0), v = windVector(ws.windDir);
@@ -1214,11 +1201,7 @@ if (prefQuality !== quality && !params.get('quality')) setQuality(prefQuality);
 
 let last = performance.now(), frames = 0, fpsT = last;
 window.__fpsChip = createFpsChip({ getText: () => hud.textContent, getFps: () => stats.fps });
-function render() { maybeFit(); tickRecenter(); controls.update(); if (sproutView) sproutView.adoptZoom();
-  if (dof) { let amt = 1; const sp = sproutView && sproutView.following() && sproutView.current();
-    if (sp && sp.creature && sp.creature.root) sp.creature.root.getWorldPosition(dofFocus); else { dofFocus.copy(controls.target); amt = THREE.MathUtils.clamp((camera.position.distanceTo(controls.target) - 3) / -4 + 1, 0.35, 1); }
-    dof.update(dofFocus, amt); }
-  lighting.render(); }
+function render() { maybeFit(); tickRecenter(); controls.update(); if (sproutView) sproutView.adoptZoom(); lighting.render(); }
 function hudText() { window.__fpsChip && window.__fpsChip.update(); hud.textContent = `fps ${stats.fps.toFixed(0)} · physics ${stats.simMs.toFixed(1)} ms · ${lighting.getQuality()}\nspin ${islandBody ? islandBody.angularVelocity.y.toFixed(2) : 0} rad/s · shake ${agitation.toFixed(1)}\npetals loose ${stats.detached} (spawned ${stats.spawned})\nwater ${waterMode}: ${fluidSim.liveCount} particles · fluid ${fluidMs.toFixed(1)} ms · cloud hits ${stats.waterHits}\ngfx ${(() => { const r = gfx.report(); return `${r.tier} tier · ${r.textures} textures ~${r.gpuMB} MB · scale ${r.scale} · pr ${r.pixelRatio}`; })()}${garden && garden.list.length ? `\nSprouts ${garden.list.length}: ${garden.list.map(s => s.name + ' ' + (s.creature && s.ready ? s.creature.getState().task : '…')).join(', ')} · ${(stats.creatureMs || 0).toFixed(2)} ms` : ''}`; }
 const loopErr = { n: 0, last: 0 };
 function loop() { const now = performance.now(); const dt = Math.max(0, (now - last) / 1000); last = now;
