@@ -12,41 +12,35 @@ HOUSE = Image.open(os.path.join(SRC, 'ref-closeup-house.jpg')).convert('RGB')
 ISL = Image.open(os.path.join(SRC, 'ref-island-phone.jpg')).convert('RGB')
 
 # name: (image, crop box, output size, normal strength, seamless)
-CROPS = {
-    'grass':   (TREE,  (820, 1480, 1300, 1720), (512, 256), 2.0, True),
-    'bark':    (TREE,  (720, 150, 1100, 700),   (256, 512), 3.5, True),
-    'stump':   (TREE,  (170, 760, 450, 950),    (256, 256), 3.0, True),
-    'fence':   (TREE,  (185, 1240, 285, 1540),  (128, 256), 1.5, True),
-    'pine':    (TREE,  (0, 140, 280, 480),      (256, 256), 1.5, True),
-    'leaves':  (HOUSE, (1592, 135, 1660, 245),  (256, 256), 2.5, True),
-    'cherry':  (ISL,   (300, 232, 520, 380),    (256, 256), 2.5, True),
-    'stone':   (HOUSE, (1225, 880, 1278, 906),  (128, 128), 2.0, True),
+CROPS = {   # output size = the crop's shape in the world (ground crops are un-foreshortened), so UVs in world units map it true
+    'grass':   (TREE,  (820, 1480, 1300, 1716), (512, 512), 2.0, True),    # ~0.9 x 0.9 world units
+    'bark':    (TREE,  (725, 155, 1095, 700),   (352, 512), 3.5, True),    # ~0.8 x 1.1
+    'stump':   (TREE,  (170, 760, 450, 950),    (384, 256), 3.0, True),    # ~0.5 x 0.34
+    'fence':   (TREE,  (185, 1240, 285, 1540),  (128, 384), 1.5, True),    # one picket ~0.12 x 0.36
+    'split':   (TREE,  (185, 1240, 285, 1540),  (128, 384), 1.5, True),
+    'pine':    (TREE,  (0, 140, 280, 480),      (256, 312), 1.5, True),
+    'leaves':  (HOUSE, (1600, 5, 1780, 80),     (384, 160), 2.5, True),    # olive broccoli clumps (in focus)
+    'cherry':  (ISL,   (300, 232, 520, 380),    (384, 256), 2.5, True),
+    'stone':   (ISL,   (812, 1350, 905, 1402),  (256, 256), 2.0, False),   # one whole stepping stone (disc UVs sit inside it)
     'footing': (HOUSE, (900, 640, 1150, 700),   (256, 64),  2.5, False),
-    'split':   (TREE,  (185, 1240, 285, 1540),  (128, 256), 1.5, True),
-    'water':   (ISL,   (560, 1000, 800, 1030),  (256, 64),  0.8, True),
+    'water':   (ISL,   (560, 1000, 800, 1030),  (256, 128), 0.8, True),
     'cloud':   (ISL,   (360, 1440, 640, 1600),  (256, 256), 2.5, True),
     'dirt':    (ISL,   (130, 1262, 250, 1318),  (256, 128), 2.0, True),
 }
 
-ALBEDO = {  # lit colour sampled from the sunny side of each surface in the references (sRGB)
-    'grass': (150, 162, 72), 'stone': (214, 192, 156), 'water': (92, 192, 196), 'pine': (78, 110, 62),
-    'bark': (122, 82, 58), 'stump': (112, 72, 46), 'fence': (136, 90, 54), 'leaves': (126, 136, 64),
-    'footing': (156, 150, 144), 'cloud': (238, 228, 228), 'dirt': (152, 108, 86), 'cherry': (226, 152, 162), 'split': (206, 166, 122),
+ALBEDO = {  # crops keep their own colour (that is the reference look); only the split-wood face is derived (pale inner wood)
+    'split': (206, 166, 122), 'grass': (117, 108, 46), 'bark': (100, 64, 47), 'stone': (200, 180, 152), 'pine': (66, 86, 62),   # grass, bark, stone, pine: blue pulled down to offset the sky fill (measured)
 }
 
-def seamless(a):
-    """tileable texture: four copies (as is, shifted half across, half down, both) blended with weights that fall to
-    zero on each copy's own borders, so every seam is covered by a copy that is smooth there"""
-    h, w = a.shape[:2]
-    u = (np.arange(w) + 0.5) / w; v = (np.arange(h) + 0.5) / h
-    acc = np.zeros_like(a); tot = np.zeros((h, w, 1), np.float32)
-    for sy in (0, h // 2):
-        for sx in (0, w // 2):
-            c = np.roll(np.roll(a, sy, 0), sx, 1)
-            uu = (u - sx / w) % 1; vv = (v - sy / h) % 1
-            wt = (np.sin(np.pi * vv)[:, None] * np.sin(np.pi * uu)[None, :]) ** 2
-            acc += c * wt[..., None]; tot += wt[..., None]
-    return acc / np.maximum(tot, 1e-6)
+def seamless(a, f=0.2):
+    """tileable texture without ghosting: the last f of each axis is cross-faded into the first f and then dropped,
+    so the detail stays sharp everywhere and only one soft band carries the wrap (the old four-copy blend doubled patterns)"""
+    h, w = a.shape[:2]; m = max(2, int(w * f))
+    t = np.linspace(0, 1, m, dtype=np.float32)[None, :, None]
+    out = a[:, :w - m].copy(); out[:, :m] = a[:, w - m:] * (1 - t) + a[:, :m] * t
+    h, w = out.shape[:2]; m = max(2, int(h * f)); t = np.linspace(0, 1, m, dtype=np.float32)[:, None, None]
+    out2 = out[:h - m].copy(); out2[:m] = out[h - m:] * (1 - t) + out[:m] * t
+    return out2
 
 def normal_map(rgb, strength):
     g = rgb.mean(axis=2) / 255.0
@@ -57,12 +51,13 @@ def normal_map(rgb, strength):
     return ((n * 0.5 + 0.5) * 255).astype(np.uint8)
 
 for name, (im, box, size, k, seam) in CROPS.items():
-    a = np.asarray(im.crop(box).resize(size, Image.LANCZOS)).astype(np.float32)
+    a = np.asarray(im.crop(box)).astype(np.float32)
     if seam: a = seamless(a)
+    a = np.asarray(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).resize(size, Image.LANCZOS)).astype(np.float32)
     # the crops carry the reference render's light and shadow; shift each to the lit albedo seen in the image
     if name in ALBEDO:
         t = np.array(ALBEDO[name], np.float32); m = a.reshape(-1, 3).mean(0)
-        a = (a - m) * (0.5 if name == 'stone' else 0.85) + t
+        a = (a - m) * 0.85 + t
     a8 = np.clip(a, 0, 255).astype(np.uint8)
     Image.fromarray(a8).save(os.path.join(OUT, name + '.jpg'), quality=90)
     Image.fromarray(normal_map(a8.astype(np.float32), k)).save(os.path.join(OUT, name + '_n.jpg'), quality=92)
@@ -93,5 +88,14 @@ col = crease[None, None] + (base - crease)[None, None] * ao[..., None]
 Image.fromarray(col.astype(np.uint8)).save(os.path.join(OUT, 'cloud.jpg'), quality=90)
 hh = (h * 255).astype(np.uint8); hrgb = np.dstack([hh, hh, hh]).astype(np.float32)
 Image.fromarray(normal_map(hrgb, 6.0)).save(os.path.join(OUT, 'cloud_n.jpg'), quality=92)
+
+# redwood leaves: the references show olive "broccoli" clumps (small knobbly balls, lit tips, dark gaps); no in-focus patch is big
+# enough to cut, so build it like the clouds from packed domes, coloured from the reference crowns
+h = cauliflower(512, seed=9)
+ao = np.clip(h * 1.3, 0, 1) ** 0.8
+tip = np.array([158, 158, 84], np.float32); gap = np.array([58, 60, 30], np.float32)
+col = gap[None, None] + (tip - gap)[None, None] * ao[..., None]
+Image.fromarray(col.astype(np.uint8)).save(os.path.join(OUT, 'leaves.jpg'), quality=90)
+hh = (h * 255).astype(np.uint8); Image.fromarray(normal_map(np.dstack([hh, hh, hh]).astype(np.float32), 5.0)).save(os.path.join(OUT, 'leaves_n.jpg'), quality=92)
 
 print('wrote', len(CROPS) + 1, 'texture sets to', OUT)
