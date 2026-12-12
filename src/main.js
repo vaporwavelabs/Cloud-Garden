@@ -185,7 +185,7 @@ function localBox(obj, relTo) {   // bbox of obj geometry in relTo's local space
 // ------------------------------------------------------------------ island levels: as the Sprouts level up, so does their island
 const LEVEL_NAMES = { 1: 'Cherry Hill', 2: 'Redwood Pond' };
 const readLS = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
-function envUnlocked() { return Math.max(1, Math.min(2, +readLS('sg.envLevel', 1) || 1)); }
+function envUnlocked() { const P = window.__boot && window.__boot.profiles; if (P && P.unlocked) return P.unlocked(); return Math.max(1, Math.min(2, +readLS('sg.envLevel', 1) || 1)); }   // boot's DEV_UNLOCK_ALL opens every level while in development
 function maxSproutLevel() { const g = readLS('sg.game', {}); return Math.max(1, ...Object.values((g && g.stats) || {}).map((s) => +(s && s.level) || 1)); }
 function goToLevel(n) { const P = window.__boot && window.__boot.profiles; if (P && P.setLevel) { P.setLevel(n); return; }
   try { localStorage.setItem('sg.level', String(n)); } catch (e) {} const u = new URL(location.href); u.searchParams.delete('level'); location.href = u.href; }

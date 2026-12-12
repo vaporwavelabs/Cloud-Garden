@@ -20,6 +20,8 @@
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' } };
   var MAX_LEVEL = 2;
+  // DEVELOPMENT: every island is open on the picker. Set to false to lock Level 2 until a Sprout reaches level 2.
+  var DEV_UNLOCK_ALL = true;
   var MODELS = MODELS_BY_LEVEL[1];
   var SLOW_KBPS = 220;               // below this the light island is picked
   var STALL_MS = 20000;
@@ -362,7 +364,7 @@
     },
   };
   // island level: the player's choice (sg.level) within what their Sprouts have unlocked (sg.envLevel); ?level=N forces one
-  P.unlocked = function () { var u = +readJSON('sg.envLevel', 1) || 1; return Math.max(1, Math.min(MAX_LEVEL, u)); };
+  P.unlocked = function () { if (DEV_UNLOCK_ALL) return MAX_LEVEL; var u = +readJSON('sg.envLevel', 1) || 1; return Math.max(1, Math.min(MAX_LEVEL, u)); };
   P.level = function () {
     var q = +Q.get('level'); if (q >= 1 && q <= MAX_LEVEL) return q;
     var c = +readJSON('sg.level', P.unlocked()) || 1; return Math.max(1, Math.min(P.unlocked(), c));
