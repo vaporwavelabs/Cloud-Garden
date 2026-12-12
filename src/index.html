@@ -181,12 +181,12 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = '25c8cc9184';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = '15fd87ce1f';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
-  var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' } };
-  var MAX_LEVEL = 2;
-  // DEVELOPMENT: every island is open on the picker. Set to false to lock Level 2 until a Sprout reaches level 2.
+  var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' }, 3: { full: './floating_island_l3.gltf', lite: './floating_island_l3_lite.gltf' } };
+  var MAX_LEVEL = 3;
+  // DEVELOPMENT: every island is open on the picker. Set to false to lock each level until a Sprout reaches it.
   var DEV_UNLOCK_ALL = true;
   var MODELS = MODELS_BY_LEVEL[1];
   var SLOW_KBPS = 220;               // below this the light island is picked
@@ -261,7 +261,7 @@
   var whoOpen = false;
   // ---------------------------------------------------------------- level picker: chosen BEFORE any island downloads
   // (the game code loads meanwhile; only the picked island's model is fetched). ?level=N skips the question.
-  var LEVEL_INFO = { 1: { name: 'Cherry Hill', icon: '🌸' }, 2: { name: 'Redwood Pond', icon: '🌲' } };
+  var LEVEL_INFO = { 1: { name: 'Cherry Hill', icon: '🌸' }, 2: { name: 'Redwood Pond', icon: '🌲' }, 3: { name: 'Lagoon Isles', icon: '🏝️' } };
   var pickResolve, pickDone = false;
   var levelPicked = new Promise(function (r) { pickResolve = r; });
   function chooseLevel(n) {

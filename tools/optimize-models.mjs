@@ -61,8 +61,15 @@ async function optimize(inp, out, maxSize, quality, bufName, LITE) {
 }
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const M = join(ROOT, 'models-src'), S = join(ROOT, 'src');
-await optimize(join(M, 'floating_island.gltf'), join(S, 'floating_island.gltf'), 1024, 80, 'floating_island.bin', false);
-await optimize(join(M, 'floating_island.gltf'), join(S, 'floating_island_lite.gltf'), 512, 72, 'floating_island_lite.bin', true);
-await optimize(join(M, 'l2/floating_island_l2.gltf'), join(S, 'floating_island_l2.gltf'), 1024, 80, 'floating_island_l2.bin', false);
-await optimize(join(M, 'l2/floating_island_l2.gltf'), join(S, 'floating_island_l2_lite.gltf'), 512, 72, 'floating_island_l2_lite.bin', true);
-await optimize(join(M, 'creature/creature.glb'), join(S, 'creature/creature.gltf'), 1024, 82, 'creature.bin', false);
+// node optimize-models.mjs [l1|l2|l3|creature]: only that set (default: all)
+const only = process.argv[2] || '';
+const JOBS = [
+  ['l1', join(M, 'floating_island.gltf'), join(S, 'floating_island.gltf'), 1024, 80, 'floating_island.bin', false],
+  ['l1', join(M, 'floating_island.gltf'), join(S, 'floating_island_lite.gltf'), 512, 72, 'floating_island_lite.bin', true],
+  ['l2', join(M, 'l2/floating_island_l2.gltf'), join(S, 'floating_island_l2.gltf'), 1024, 80, 'floating_island_l2.bin', false],
+  ['l2', join(M, 'l2/floating_island_l2.gltf'), join(S, 'floating_island_l2_lite.gltf'), 512, 72, 'floating_island_l2_lite.bin', true],
+  ['l3', join(M, 'l3/floating_island_l3.gltf'), join(S, 'floating_island_l3.gltf'), 1024, 80, 'floating_island_l3.bin', false],
+  ['l3', join(M, 'l3/floating_island_l3.gltf'), join(S, 'floating_island_l3_lite.gltf'), 512, 72, 'floating_island_l3_lite.bin', true],
+  ['creature', join(M, 'creature/creature.glb'), join(S, 'creature/creature.gltf'), 1024, 82, 'creature.bin', false],
+];
+for (const [k, ...a] of JOBS) if (!only || only === k) await optimize(...a);

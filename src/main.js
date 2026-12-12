@@ -31,7 +31,7 @@ import { createGfx } from './engine/gfx.js';
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
 // island level: the boot loader picks one level (?level=N or the player's saved choice) and loads only that island's model
-const LEVEL = Math.max(1, Math.min(2, +(window.__boot && window.__boot.level) || +params.get('level') || 1));
+const LEVEL = Math.max(1, Math.min(3, +(window.__boot && window.__boot.level) || +params.get('level') || 1));
 window.__level = LEVEL;          // deterministic stepping driven by window.__api.advance()
 const QUALITY = { high: { fluid: 3000, layer: [4, 2], fluidScale: 0.75, petals: 260, pr: 2, look: 'med' },    // look = lighting/weather preset
                   low:  { fluid: 800,  layer: [3, 1], fluidScale: 0.5, petals: 90,  pr: 1, look: 'low' } };
@@ -59,6 +59,7 @@ const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 4
 const HOME_POS = new THREE.Vector3(-0.124, 4.48, 11.985), HOME_TARGET = new THREE.Vector3(-0.124, 1.48, -0.04);
 // Level 2: the island grew toward the camera (its centre sits at z 1.55) and wider, so the home view looks at the new centre from a little higher
 if (LEVEL === 2) { HOME_TARGET.set(0, 1.2, 1.4); HOME_POS.set(0, 8.2, 13.2); }   // higher, like the phone reference
+if (LEVEL === 3) { HOME_TARGET.set(0.1, 0.8, 0.5); HOME_POS.set(0.1, 13.5, 9.5); }   // the lagoon from high up, as in the reference image
 camera.position.copy(HOME_POS);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(HOME_TARGET); controls.enableDamping = true; controls.dampingFactor = 0.06; controls.rotateSpeed = 0.45; controls.minDistance = 3; controls.maxDistance = 40;
@@ -116,8 +117,8 @@ let poolCenter = new THREE.Vector3();
 const SPIN_MAX = 0.8, SPIN_DAMP = 1.3;   // island turning: top speed (rad/s) and how quickly a spin eases out
 let pondWater = null, pondT = 0;
 // Level 2 walk data: the Sprouts' walk map and no-go zones (pond + its drinking spot) for the bigger island
-const L2 = LEVEL === 2 ? { walkmapUrl: new URL('./creature/walkmap_l2.json', import.meta.url).href, zones: null } : null;
-const L2_READY = L2 ? fetchJSONRetry(new URL('./creature/zones_l2.json', import.meta.url).href).then((j) => { L2.zones = j.zones; L2.pond = j.pond; return j; }) : Promise.resolve(null);
+const L2 = LEVEL >= 2 ? { walkmapUrl: new URL(`./creature/walkmap_l${LEVEL}.json`, import.meta.url).href, zones: null } : null;   // Level 2 and up bring their own walk map + zones
+const L2_READY = L2 ? fetchJSONRetry(new URL(`./creature/zones_l${LEVEL}.json`, import.meta.url).href).then((j) => { L2.zones = j.zones; L2.pond = j.pond; return j; }) : Promise.resolve(null);
 function fetchJSONRetry(url) { const f = window.__boot && window.__boot.fetchAsset; return (f ? f(url) : fetch(url)).then((r) => (r.json ? r.json() : JSON.parse(new TextDecoder().decode(r)))); }
 const petals = [];                 // { kind:'orig'|'inst', obj|idx, body, attached, threshold, localMatrix, phase }
 let petalInst, petalGeo, petalMatThree;
@@ -154,9 +155,9 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   // Sprout Garden: needs, levels, seed drops, shop and cross-breeding (ui/garden-game.js)
   game = createGardenGame({ garden, voice, getWeather: getWeatherForSprouts, isNight: () => (lighting.state.sunUp ?? 1) < 0.35, notify,
     onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
-    onChange: () => renderSproutUI(), onLevelUp: (sp, lvl) => { if (lvl >= 2) unlockIsland(2, sp); } });
+    onChange: () => renderSproutUI(), onLevelUp: (sp, lvl) => { if (lvl >= 2) unlockIsland(Math.min(3, lvl), sp); } });
   // a Sprout that already reached level 2 before islands could grow unlocks Level 2 too (quietly; the menu shows it)
-  if (maxSproutLevel() >= 2 && envUnlocked() < 2) unlockIsland(2, null, true);
+  if (maxSproutLevel() >= 2 && envUnlocked() < Math.min(3, maxSproutLevel())) unlockIsland(Math.min(3, maxSproutLevel()), null, true);
   renderLevelSeg();
   window.__game = game; renderSproutUI();
   window.__fiBooted = true; const fatal = document.getElementById('fiFatal'); if (fatal) fatal.remove();
@@ -185,9 +186,10 @@ function localBox(obj, relTo) {   // bbox of obj geometry in relTo's local space
 }
 
 // ------------------------------------------------------------------ island levels: as the Sprouts level up, so does their island
-const LEVEL_NAMES = { 1: 'Cherry Hill', 2: 'Redwood Pond' };
+const LEVEL_NAMES = { 1: 'Cherry Hill', 2: 'Redwood Pond', 3: 'Lagoon Isles' };
+const LEVEL_BLURB = { 2: 'a bigger island with a lily pond, a dock, stone paths and redwoods', 3: 'a turquoise lagoon of white-sand islands with a thatched hut, palms and rowboats' };
 const readLS = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
-function envUnlocked() { const P = window.__boot && window.__boot.profiles; if (P && P.unlocked) return P.unlocked(); return Math.max(1, Math.min(2, +readLS('sg.envLevel', 1) || 1)); }   // boot's DEV_UNLOCK_ALL opens every level while in development
+function envUnlocked() { const P = window.__boot && window.__boot.profiles; if (P && P.unlocked) return P.unlocked(); return Math.max(1, Math.min(3, +readLS('sg.envLevel', 1) || 1)); }   // boot's DEV_UNLOCK_ALL opens every level while in development
 function maxSproutLevel() { const g = readLS('sg.game', {}); return Math.max(1, ...Object.values((g && g.stats) || {}).map((s) => +(s && s.level) || 1)); }
 function goToLevel(n) { const P = window.__boot && window.__boot.profiles; if (P && P.setLevel) { P.setLevel(n); return; }
   try { localStorage.setItem('sg.level', String(n)); } catch (e) {} const u = new URL(location.href); u.searchParams.delete('level'); location.href = u.href; }
@@ -199,16 +201,16 @@ function showGrowCard(n, sp) {
   if (document.getElementById('growCard')) return;
   const d = document.createElement('div'); d.id = 'growCard'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Your island can grow');
   d.innerHTML = `<div class="gc-in"><div class="gc-t">🌳 Your island can grow!</div><div class="gc-s"></div><div class="gc-b"><button class="gc-go">Grow the island</button><button class="gc-later">Later</button></div></div>`;
-  d.querySelector('.gc-s').textContent = `${sp ? sp.name + ' reached level ' + n + '.' : 'A Sprout reached level ' + n + '.'} Level ${n}, ${LEVEL_NAMES[n]}, is a bigger island with a lily pond, a dock, stone paths and redwoods.`;
+  d.querySelector('.gc-s').textContent = `${sp ? sp.name + ' reached level ' + n + '.' : 'A Sprout reached level ' + n + '.'} Level ${n}, ${LEVEL_NAMES[n]}, is ${LEVEL_BLURB[n] || 'a new island'}.`;
   d.querySelector('.gc-go').onclick = () => { d.querySelector('.gc-s').textContent = 'Growing the island…'; try { game && game.save && game.save(); } catch (e) {} setTimeout(() => goToLevel(n), 150); };
   d.querySelector('.gc-later').onclick = () => { d.remove(); notify('You can grow the island any time.', 'Menu → Island → Level ' + n); };
   document.body.appendChild(d);
 }
 function renderLevelSeg() {
   const seg = document.getElementById('levelSeg'); if (!seg) return; const unl = envUnlocked(); seg.textContent = '';
-  for (let n = 1; n <= 2; n++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = (n > unl ? '🔒 ' : '') + 'Level ' + n; b.title = n > unl ? `Unlocks when a Sprout reaches level ${n}` : LEVEL_NAMES[n];
+  for (let n = 1; n <= 3; n++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = (n > unl ? '🔒 ' : '') + 'Level ' + n; b.title = n > unl ? `Unlocks when a Sprout reaches level ${n}` : LEVEL_NAMES[n];
     b.classList.toggle('on', n === LEVEL); b.disabled = n > unl; if (n !== LEVEL && n <= unl) b.onclick = () => goToLevel(n); seg.appendChild(b); }
-  const h = document.getElementById('levelHint'); if (h) h.textContent = unl < 2 ? 'Level 2 unlocks when a Sprout reaches level 2.' : LEVEL_NAMES[LEVEL];
+  const h = document.getElementById('levelHint'); if (h) h.textContent = unl < 3 ? `Level ${unl + 1} unlocks when a Sprout reaches level ${unl + 1}.` : LEVEL_NAMES[LEVEL];
 }
 window.__levels = { unlockIsland, showGrowCard, envUnlocked, goToLevel, LEVEL };
 
@@ -273,7 +275,7 @@ function setupClouds(root) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); vec3 cotton = vec3(1.0, 0.962, 0.905);
           float fz = fract(sin(dot(floor(vMapUv * 900.0), vec2(12.9898, 78.233))) * 43758.5453);
-          diffuseColor.rgb = cotton * (${LEVEL === 2 ? '0.7 + 0.3' : '0.86 + 0.14'} * smoothstep(0.35, 0.8, lum)) * (0.95 + 0.1 * fz); }`);
+          diffuseColor.rgb = cotton * (${LEVEL >= 2 ? '0.7 + 0.3' : '0.86 + 0.14'} * smoothstep(0.35, 0.8, lum)) * (0.95 + 0.1 * fz); }`);
       sh.vertexShader = 'uniform float uTime; uniform vec4 uHits[4]; uniform float uAmps[4]; uniform float uR;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         for (int i = 0; i < 4; i++) { float t = uTime - uHits[i].w; if (t > 0.0 && t < 4.0) {
           float d = distance(position, uHits[i].xyz); float fall = exp(-d * d / (uR * uR));
@@ -830,7 +832,7 @@ function islandBound() {   // rotation-stable sphere (world AABB would swell as 
   if (g) {
     const c = islandObj.localToWorld(new THREE.Vector3(g.cx, ((g.topY ?? 0) + g.bottomY) * 0.5, g.cz));
     const hy = Math.abs((g.topY ?? 0) - g.bottomY) * 0.5;
-    const R = (g.Rf || g.R) * (LEVEL === 2 && frameHome.k === 'tall' ? 0.68 : 1);   // tall screens: crop the oval's ends, as in the phone reference
+    const R = (g.Rf || g.R) * (frameHome.k === 'tall' ? (LEVEL === 2 ? 0.68 : LEVEL === 3 ? 0.62 : 1) : 1);   // tall screens: crop the oval's ends, as in the phone reference
     return { c, r: Math.sqrt(R * R + hy * hy) };
   }
   const s = new THREE.Sphere(); new THREE.Box3().setFromObject(islandObj).getBoundingSphere(s);
