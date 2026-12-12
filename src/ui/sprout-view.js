@@ -38,8 +38,10 @@ function activityLabel(st, waking) {
 
 export function createSproutView({
   camera, controls, renderer, scene, THREE: T = THREE,
-  getGarden, getVoice, recenter, cancelTween, LS,
+  getGarden, getVoice, recenter, cancelTween, LS, getOccluders,
 } = {}) {
+  const occRay = new THREE.Raycaster(), occDir = new THREE.Vector3();
+  let occFrame = 0, occK = 1;   // fraction of the view distance that is clear of trees, logs and the house
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const goal = new THREE.Vector3();
@@ -62,7 +64,24 @@ export function createSproutView({
   let cheerElapsed = 0;
   let savedControls = null;
   // POV: an eye-level view from just behind the Sprout's head, looking where it walks (one per active Sprout; chips switch)
-  let pov = !LS || LS.get('sproutPov', true) !== false;
+  // Camera views while following (one Sprout at a time; chips switch Sprout, the view row switches angle).
+  // eyes = the Sprout's POV; the fixed angles ride with the Sprout's heading; free = orbit around it by hand.
+  const VIEWS = {
+    eyes:    { label: '👀 Eyes' },
+    behind:  { label: 'Behind',  ang: Math.PI,          dist: 2.1, h: 1.0,  look: 0.35, ahead: 0.9 },
+    quarter: { label: 'Quarter', ang: Math.PI * 0.25,   dist: 2.0, h: 0.8,  look: 0.38, ahead: 0.15 },
+    side:    { label: 'Side',    ang: Math.PI * 0.5,    dist: 2.2, h: 0.55, look: 0.38, ahead: 0.25 },
+    backq:   { label: 'Back ¾',  ang: Math.PI * 0.78,   dist: 2.1, h: 0.95, look: 0.36, ahead: 0.5 },
+    front:   { label: 'Front',   ang: 0,                dist: 1.9, h: 0.6,  look: 0.4,  ahead: 0 },
+    top:     { label: 'Top',     ang: Math.PI,          dist: 0.6, h: 3.4,  look: 0.2,  ahead: 0.2 },
+    free:    { label: 'Free' },
+  };
+  const VIEW_ORDER = Object.keys(VIEWS);
+  let view = (LS && LS.get('sproutCam', null)) || (!LS || LS.get('sproutPov', true) !== false ? 'eyes' : 'free');
+  if (!VIEWS[view]) view = 'eyes';
+  let pov = view !== 'free';   // true for every view the game drives (all but free)
+  let hS = 0;                  // smoothed heading, so the side/quarter views swing round instead of snapping
+  const modesEl = document.getElementById('sproutViewModes');
   const povPos = new THREE.Vector3(), povLook = new THREE.Vector3(), povA = new THREE.Vector3(), povB = new THREE.Vector3();
   let povInit = false;
   const chipsEl = document.getElementById('sproutViewChips');
@@ -176,8 +195,10 @@ export function createSproutView({
         if (want) for (const s of list) { const b = document.createElement('button'); b.type = 'button'; b.textContent = s.name; b.dataset.id = s.id; b.className = sp && s.id === sp.id ? 'on' : ''; b.setAttribute('aria-pressed', sp && s.id === sp.id ? 'true' : 'false'); chipsEl.appendChild(b); } }
       chipsEl.hidden = !want;
     }
-    if (povBtn) { povBtn.textContent = pov ? '🎥 Follow' : '👀 Sprout eyes'; povBtn.title = pov ? 'Switch to the follow camera' : 'See what your Sprout sees'; }
-    document.body.classList.toggle('sprout-pov', on && pov);
+    if (povBtn) { const nx = VIEW_ORDER[(VIEW_ORDER.indexOf(view) + 1) % VIEW_ORDER.length]; povBtn.textContent = '🎥 ' + VIEWS[view].label.replace(/^\S+ /, ''); povBtn.title = 'Next view: ' + VIEWS[nx].label; }
+    if (modesEl) { if (!modesEl.childElementCount) for (const k of VIEW_ORDER) { const b = document.createElement('button'); b.type = 'button'; b.dataset.view = k; b.textContent = VIEWS[k].label; modesEl.appendChild(b); }
+      for (const b of modesEl.children) { const o = b.dataset.view === view; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o ? 'true' : 'false'); } modesEl.hidden = !on; }
+    document.body.classList.toggle('sprout-pov', on && view === 'eyes');
     if (emoteEl && !on) { emoteEl.classList.remove('on'); emoteEl.hidden = true; }
     return { on, lab, st, sp, list };
   }
@@ -404,10 +425,35 @@ export function createSproutView({
   function updatePov(sp, step) {
     const c = sp.creature, st = c.getState && c.getState(), par = c.root.parent;
     if (!st || !par || !Number.isFinite(st.x)) return;
-    const h = st.heading || 0, fx = Math.sin(h), fz = Math.cos(h), y = Number.isFinite(st.y) ? st.y : 0;
-    // island-local: eye just behind and above the head; look a couple of metres ahead, slightly down
-    povA.set(st.x - fx * 1.25, y + 0.95, st.z - fz * 1.25); par.localToWorld(povA);
-    povB.set(st.x + fx * 2.6, y + 0.3, st.z + fz * 2.6); par.localToWorld(povB);
+    const h0 = st.heading || 0, y = Number.isFinite(st.y) ? st.y : 0;
+    if (!povInit) hS = h0; else { let d = h0 - hS; d = Math.atan2(Math.sin(d), Math.cos(d)); hS += d * (1 - Math.exp(-step * 2.2)); }
+    const V = VIEWS[view];
+    if (view === 'eyes' || !V || V.ang == null) {
+      // island-local: eye just behind and above the head; look a couple of metres ahead, slightly down
+      const fx = Math.sin(h0), fz = Math.cos(h0);
+      povA.set(st.x - fx * 1.25, y + 0.95, st.z - fz * 1.25); par.localToWorld(povA);
+      povB.set(st.x + fx * 2.6, y + 0.3, st.z + fz * 2.6); par.localToWorld(povB);
+    } else {
+      // camera at angle V.ang from the Sprout's facing (0 = in front, PI/2 = its side, PI = behind), looking at the Sprout
+      const fx = Math.sin(hS), fz = Math.cos(hS), a = hS + V.ang;
+      povA.set(st.x + Math.sin(a) * V.dist, y + V.h, st.z + Math.cos(a) * V.dist); par.localToWorld(povA);
+      povB.set(st.x + fx * V.ahead, y + V.look, st.z + fz * V.ahead); par.localToWorld(povB);
+      // keep a trunk, log or wall from filling the screen: pull the camera in front of whatever stands between it and the Sprout
+      if (getOccluders && (occFrame++ % 3 === 0 || !povInit)) {
+        tmp.set(st.x, y + V.look, st.z); par.localToWorld(tmp);
+        occDir.subVectors(povA, tmp); const D = occDir.length(); occDir.divideScalar(D || 1);
+        occRay.set(tmp, occDir); occRay.far = D + 0.2; occRay.near = 0.25;
+        const roots = sprouts().map((q) => q.creature && q.creature.root).filter(Boolean);
+        let kk = 1;
+        for (const hit of occRay.intersectObjects(getOccluders() || [], true)) {
+          let n = hit.object, mine = false; while (n) { if (roots.includes(n)) { mine = true; break; } n = n.parent; }
+          if (mine || !hit.object.visible || (hit.object.material && hit.object.material.transparent)) continue;
+          kk = Math.max(0.22, (hit.distance - 0.18) / (D || 1)); break;
+        }
+        occK = kk;
+      }
+      if (occK < 1) povA.lerpVectors(tmp.set(st.x, y + V.look, st.z).applyMatrix4(par.matrixWorld), povA, occK);
+    }
     const k = povInit ? 1 - Math.exp(-step * 3.2) : 1; povInit = true;   // smooth, never a snap (except on entry)
     povPos.lerp(povA, k); povLook.lerp(povB, k * 0.8 + (k === 1 ? 0.2 : 0));
     if (k === 1) { povPos.copy(povA); povLook.copy(povB); }
@@ -415,7 +461,15 @@ export function createSproutView({
     if (labelEl) { const next = `${sp.name} · ${activityLabel(st, !!(restoreCreature && !cheerSeenAt && isWakingState(st)))}`; if (labelEl.textContent !== next) labelEl.textContent = next; }
     if (emoteEl && emoteEl.classList.contains('on')) { const s = screenOf(sp, 0.85); if (s && s.visible) { emoteEl.style.left = Math.round(s.x) + 'px'; emoteEl.style.top = Math.round(s.y) + 'px'; } }
   }
-  function setPov(on) { pov = !!on; if (LS) LS.set('sproutPov', pov); povInit = false; if (following) { controls.enabled = !pov; if (!pov) { followDist = clampDist(2.2); } } paint(); }
+  function setView(v) {
+    if (!VIEWS[v]) return false;
+    const was = pov; view = v; pov = v !== 'free'; if (LS) { LS.set('sproutCam', v); LS.set('sproutPov', v === 'eyes'); }
+    if (pov && was) { /* glide from the old angle to the new one */ } else povInit = false;
+    if (following) { controls.enabled = !pov; if (!pov) followDist = clampDist(2.2); }
+    paint(); return true;
+  }
+  function setPov(on) { return setView(on ? 'eyes' : 'free'); }
+  function nextView() { return setView(VIEW_ORDER[(VIEW_ORDER.indexOf(view) + 1) % VIEW_ORDER.length]); }
 
   // After OrbitControls.update, adopt a user-changed distance so pinch/wheel sticks.
   function noteZoomIntent() { if (following) zoomIntent = true; }
@@ -446,6 +500,7 @@ export function createSproutView({
       lastInteract,
       sprout: scr,
       count: sprouts().length,
+      view,
     };
   }
 
@@ -483,7 +538,8 @@ export function createSproutView({
   if (menuBtn) menuBtn.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
   if (labelEl) labelEl.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (following && sprouts().length > 1) cycle(); });
   if (chipsEl) chipsEl.addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (!b) return; e.preventDefault(); e.stopPropagation(); pick(+b.dataset.id); });
-  if (povBtn) povBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setPov(!pov); });
+  if (povBtn) povBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); nextView(); });
+  if (modesEl) modesEl.addEventListener('click', (e) => { const b = e.target.closest('button[data-view]'); if (!b) return; e.preventDefault(); e.stopPropagation(); setView(b.dataset.view); });
   if (actsEl) {
     actsEl.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]');
@@ -512,7 +568,7 @@ export function createSproutView({
   paint();
 
   return {
-    start, stop, toggle, cycle, pick, interact, tryTap, update, refresh, state, setPov, pov: () => pov,
+    start, stop, toggle, cycle, pick, interact, tryTap, update, refresh, state, setPov, pov: () => pov, setView, nextView, view: () => view, views: () => VIEW_ORDER.slice(),
     adoptZoom, following: () => following,
     current,
     sprouts,

@@ -20,6 +20,7 @@ import { createGarden, SEEDS, VITAS, varietyId, varietyName, varietyTraits } fro
 import { createGardenGame } from './ui/garden-game.js';
 import { createSproutView } from './ui/sprout-view.js';
 import { createVoiceSystem, attachVoiceToggle } from './creature/voice.js';
+import { createAmbience, attachAmbienceToggle } from './ui/ambience.js';
 import { preloadCreature } from './creature/creature.js';
 import { loadModel, MeshoptDecoder } from './ui/gltf-json.js';
 import { createPlantLevel } from './ui/plant-level.js';
@@ -584,6 +585,7 @@ function step(dt) {
   stats.simMs = stats.simMs * 0.9 + (performance.now() - t0) * 0.1;
   if (voice) { try { voice.update(dt); } catch (e) { if (!step.voiceErr) { step.voiceErr = 1; console.warn('sprout voice update failed', e); } } }
   if (game) game.update(dt);
+  try { ambience.update(dt); } catch (e) { if (!step.ambErr) { step.ambErr = 1; console.warn('ambience update failed', e); } }
   if (plantLevel) { plantLevel.update(dt); if (plantLevel.active()) { const w = islandBody.angularVelocity; w.y *= Math.exp(-dt * 10); } }   // hold the island still while planting
   if (garden) { const t1 = performance.now(); garden.update(dt, simTime); stats.creatureMs = (stats.creatureMs || 0) * 0.9 + (performance.now() - t1) * 0.1; }
   card.update(camera, 0.62 + 0.38 * Math.min(1, (lighting.state.sunUp ?? 1) * 1.4), renderer.toneMappingExposure);
@@ -1135,10 +1137,13 @@ renderSproutUI();
 // Sprout voices (Game Dev's creature/voice.js, wired natively via spawnFromSeed opts.voice): mute + volume persist under fi.sproutVoice; unlocks on the first tap (iOS)
 const voice = createVoiceSystem({ camera });
 attachVoiceToggle($('voiceHost'), voice, { caption: true, volume: true });
+// ambient sounds for this island (no music): wind, leaves, water, birds by day, crickets / frogs at night, rain + thunder from the weather
+const ambience = createAmbience({ level: LEVEL, getHours: () => lighting.getHours(), getWeather: () => fx.getState() });
+attachAmbienceToggle($('ambHost'), ambience); window.__ambience = ambience;
 sproutView = createSproutView({
   THREE, camera, controls, renderer, scene,
   getGarden: () => garden, getVoice: () => voice,
-  recenter, cancelTween: cancelRecenterTween, LS,
+  recenter, cancelTween: cancelRecenterTween, LS, getOccluders: () => (islandObj ? [islandObj] : []),
 });
 window.__sproutView = sproutView;
 let lastPlace = null;
