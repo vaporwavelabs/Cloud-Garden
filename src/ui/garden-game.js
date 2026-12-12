@@ -41,7 +41,7 @@ function newStats(seed, vita, hybrid = false) {
 }
 export const maxHealth = (st) => Math.min(120, 100 + 5 * (st.level - 1));
 
-export function createGardenGame({ garden, voice = null, getWeather = () => ({}), isNight = () => false, notify = () => {}, onViewSprout = () => {}, openPlantMenu = () => {}, onChange = () => {} }) {
+export function createGardenGame({ garden, voice = null, getWeather = () => ({}), isNight = () => false, notify = () => {}, onViewSprout = () => {}, openPlantMenu = () => {}, onChange = () => {}, onLevelUp = () => {} }) {
   let S = load();
   function load() {
     try { const v = JSON.parse(localStorage.getItem('sg.game') || 'null'); if (v && v.v === 1 && typeof v.dew === 'number') return { ...START(), ...v, stats: v.stats || {}, cross: Array.isArray(v.cross) ? v.cross : [] }; } catch (e) {}
@@ -91,6 +91,7 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
       if (drop) { st.seedsMade++; S.seeds[sp.seed] = (S.seeds[sp.seed] || 0) + 1; }
       notify(`✨ ${sp.name} reached level ${st.level}!`, `+${dew} Dewdrops${drop ? ` · dropped a ${SEEDS[sp.seed].name} seed 🌱` : ''}`);
       try { if (voice && voice.say && sp.creature) voice.say(sp.creature, 'cheer'); } catch (e) {}
+      try { onLevelUp(sp, st.level); } catch (e) { console.warn('onLevelUp', e); }
     }
     dirty();
   }

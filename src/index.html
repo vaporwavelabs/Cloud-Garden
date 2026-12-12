@@ -86,6 +86,14 @@
   .sec .btns{display:flex;flex-wrap:wrap;gap:8px}
   .seg{display:inline-flex;background:rgba(255,255,255,.4);border:1px solid rgba(255,255,255,.8);border-radius:999px;padding:3px;gap:2px}
   .seg button{border:0;border-radius:999px;padding:7px 14px;background:transparent;color:var(--ink2);font-size:14px;font-weight:800}
+  .seg button:disabled{opacity:.55}
+  #growCard{position:fixed;inset:0;display:grid;place-items:center;z-index:60;background:rgba(60,45,90,.18);backdrop-filter:blur(2px)}
+  #growCard .gc-in{width:min(360px,88vw);background:var(--glass);border:1px solid var(--rim);border-radius:24px;padding:20px 20px 16px;box-shadow:0 18px 50px rgba(70,55,100,.28);color:var(--ink);text-align:center}
+  #growCard .gc-t{font-size:20px;font-weight:900;margin-bottom:6px}
+  #growCard .gc-s{font-size:14px;font-weight:700;color:var(--ink2);line-height:1.4}
+  #growCard .gc-b{display:flex;gap:10px;justify-content:center;margin-top:14px}
+  #growCard button{border:0;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:900;background:rgba(255,255,255,.6);color:var(--ink)}
+  #growCard .gc-go{background:linear-gradient(180deg,#9fd7a0,#6fb67a);color:#fff;box-shadow:0 4px 12px rgba(60,120,70,.3)}
   .seg button.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(70,55,100,.15)}
   .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
   #search{display:flex;gap:6px}
@@ -164,9 +172,12 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = 'c7bddb3866';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = 'dc433e6b9d';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
-  var MODELS = { full: './floating_island.gltf', lite: './floating_island_lite.gltf' };
+  // one island per level; only the chosen level's model is downloaded
+  var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' } };
+  var MAX_LEVEL = 2;
+  var MODELS = MODELS_BY_LEVEL[1];
   var SLOW_KBPS = 220;               // below this the light island is picked
   var STALL_MS = 20000;
 
@@ -255,6 +266,18 @@
       sw.onclick = function () { whoOpen = !whoOpen; renderWho(); };
       line.appendChild(document.createTextNode(' · ')); line.appendChild(sw); box.appendChild(line);
     }
+    var unl = P.unlocked(), cur = B.level || P.level();
+    var lv = el('div', 'who-levels'); lv.appendChild(el('span', 'who-sub', 'Island'));
+    for (var n = 1; n <= MAX_LEVEL; n++) (function (n) {
+      var locked = n > unl && !(+Q.get('level') === n);
+      var b = el('button', 'who-chip lvl' + (n === cur ? ' on' : ''), (locked ? '🔒 ' : '') + 'Level ' + n); b.type = 'button';
+      b.setAttribute('aria-pressed', n === cur ? 'true' : 'false');
+      if (locked) { b.disabled = true; b.title = 'Unlocks when a Sprout reaches level ' + n; }
+      else if (n !== cur) b.onclick = function () { setMsg('Going to the Level ' + n + ' island…'); P.setLevel(n); };
+      lv.appendChild(b);
+    })(n);
+    if (unl > 1 || cur > 1) box.appendChild(lv);
+    else { var hintL = el('div', 'who-sub small', 'Level 2 island unlocks when a Sprout reaches level 2.'); if (me.name && P.returning()) box.appendChild(hintL); }
     if (whoOpen || (!me.name && others.length)) {
       var list = el('div', 'who-list');
       others.forEach(function (p) {
@@ -422,7 +445,7 @@
   // saves, swaps and reloads (fast: the files are cached). Device settings (units, quality, sound) stay shared.
   // In the Claude preview the profiles are also kept in the viewer's private storage there (db: data/users/<id>/),
   // so the garden is remembered across devices and visits even if the browser storage is cleared.
-  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita'];
+  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita', 'sg.level', 'sg.envLevel'];
   var readJSON = function (k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   var newId = function () { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
   var cleanName = function (n) { return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); };
@@ -480,6 +503,13 @@
       switching = true; idx.list.push(p); lsSet('cg.p.' + p.id, '{}'); idx.at = Date.now(); saveIdx(); lsSet('cg.switch', p.id); reloadSoon();
     },
   };
+  // island level: the player's choice (sg.level) within what their Sprouts have unlocked (sg.envLevel); ?level=N forces one
+  P.unlocked = function () { var u = +readJSON('sg.envLevel', 1) || 1; return Math.max(1, Math.min(MAX_LEVEL, u)); };
+  P.level = function () {
+    var q = +Q.get('level'); if (q >= 1 && q <= MAX_LEVEL) return q;
+    var c = +readJSON('sg.level', P.unlocked()) || 1; return Math.max(1, Math.min(P.unlocked(), c));
+  };
+  P.setLevel = function (n) { if (n < 1 || n > P.unlocked()) return; lsSet('sg.level', String(n)); persist(true); var u = new URL(location.href); u.searchParams.delete('level'); if (u.href !== location.href) location.href = u.href; else reloadSoon(); };
   function reloadSoon() { setTimeout(function () { location.reload(); }, 60); }
 
   // the Claude preview's per-person storage (absent everywhere else)
@@ -558,6 +588,7 @@
   // ---------------------------------------------------------------- start: code first, then the island
   function start() {
     B.stage = 'code';
+    B.level = P.level(); MODELS = MODELS_BY_LEVEL[B.level] || MODELS_BY_LEVEL[1];
     var t0 = performance.now();
     var dev = Q.has('dev');
     var code = dev ? Promise.reject(new Error('dev')) : B.fetchAsset(APP, { onProgress: function (g, t) { if (t) B.launcher.progress(0.02 + 0.26 * g / t); }, label: 'code' })
@@ -626,6 +657,11 @@
   #launch .who-name:focus{border-color:#8fd8ff;box-shadow:0 0 0 4px rgba(143,216,255,.3)}
   #launch .who-list{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:min(90vw,460px)}
   #launch .who-chip{border:0;border-radius:999px;padding:10px 16px;min-height:44px;font:800 14px Nunito,ui-rounded,system-ui,sans-serif;background:#fff;color:#3b3355;cursor:pointer;box-shadow:0 4px 12px rgba(80,110,160,.14)}
+  #launch .who-levels{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+  #launch .who-chip.lvl{padding:8px 14px;min-height:40px}
+  #launch .who-chip.lvl.on{background:linear-gradient(135deg,#8fd8ff,#6fb8ff);color:#fff}
+  #launch .who-chip:disabled{opacity:.55;cursor:default}
+  #launch .who-sub.small{font-size:12px;opacity:.8}
   #launch .who-chip.add{background:rgba(255,255,255,.55)}
   #launch .who-chip.go{background:linear-gradient(135deg,#8fe14b,#4fc493);color:#fff}
   #launch .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
@@ -705,6 +741,8 @@
   </div>
   <div class="sec"><h3>Island</h3>
     <div class="btns"><button id="spinL">⟲ Spin</button><button id="spinR">Spin ⟳</button><button id="shake">Shake</button><button id="tilt">Tilt</button><button id="reset">Reset</button></div>
+    <div class="row" style="align-items:center"><span style="font-weight:800">Island</span><div class="seg" id="levelSeg"><button class="on">Level 1</button></div></div>
+    <div id="levelHint" style="font-size:12px;font-weight:700;color:var(--ink2);margin:-2px 0 6px"></div>
     <div class="row"><button class="pillbtn" id="water">Water: fluid</button><div class="seg" id="qualSeg"><button data-v="low">Low</button><button data-v="high" class="on">High</button></div></div>
   </div>
   <div class="sec"><details><summary>Debug stats</summary>

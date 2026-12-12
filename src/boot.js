@@ -17,7 +17,10 @@
   'use strict';
   var VERSION = 'dev';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
-  var MODELS = { full: './floating_island.gltf', lite: './floating_island_lite.gltf' };
+  // one island per level; only the chosen level's model is downloaded
+  var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' } };
+  var MAX_LEVEL = 2;
+  var MODELS = MODELS_BY_LEVEL[1];
   var SLOW_KBPS = 220;               // below this the light island is picked
   var STALL_MS = 20000;
 
@@ -106,6 +109,18 @@
       sw.onclick = function () { whoOpen = !whoOpen; renderWho(); };
       line.appendChild(document.createTextNode(' · ')); line.appendChild(sw); box.appendChild(line);
     }
+    var unl = P.unlocked(), cur = B.level || P.level();
+    var lv = el('div', 'who-levels'); lv.appendChild(el('span', 'who-sub', 'Island'));
+    for (var n = 1; n <= MAX_LEVEL; n++) (function (n) {
+      var locked = n > unl && !(+Q.get('level') === n);
+      var b = el('button', 'who-chip lvl' + (n === cur ? ' on' : ''), (locked ? '🔒 ' : '') + 'Level ' + n); b.type = 'button';
+      b.setAttribute('aria-pressed', n === cur ? 'true' : 'false');
+      if (locked) { b.disabled = true; b.title = 'Unlocks when a Sprout reaches level ' + n; }
+      else if (n !== cur) b.onclick = function () { setMsg('Going to the Level ' + n + ' island…'); P.setLevel(n); };
+      lv.appendChild(b);
+    })(n);
+    if (unl > 1 || cur > 1) box.appendChild(lv);
+    else { var hintL = el('div', 'who-sub small', 'Level 2 island unlocks when a Sprout reaches level 2.'); if (me.name && P.returning()) box.appendChild(hintL); }
     if (whoOpen || (!me.name && others.length)) {
       var list = el('div', 'who-list');
       others.forEach(function (p) {
@@ -273,7 +288,7 @@
   // saves, swaps and reloads (fast: the files are cached). Device settings (units, quality, sound) stay shared.
   // In the Claude preview the profiles are also kept in the viewer's private storage there (db: data/users/<id>/),
   // so the garden is remembered across devices and visits even if the browser storage is cleared.
-  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita'];
+  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita', 'sg.level', 'sg.envLevel'];
   var readJSON = function (k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   var newId = function () { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
   var cleanName = function (n) { return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); };
@@ -331,6 +346,13 @@
       switching = true; idx.list.push(p); lsSet('cg.p.' + p.id, '{}'); idx.at = Date.now(); saveIdx(); lsSet('cg.switch', p.id); reloadSoon();
     },
   };
+  // island level: the player's choice (sg.level) within what their Sprouts have unlocked (sg.envLevel); ?level=N forces one
+  P.unlocked = function () { var u = +readJSON('sg.envLevel', 1) || 1; return Math.max(1, Math.min(MAX_LEVEL, u)); };
+  P.level = function () {
+    var q = +Q.get('level'); if (q >= 1 && q <= MAX_LEVEL) return q;
+    var c = +readJSON('sg.level', P.unlocked()) || 1; return Math.max(1, Math.min(P.unlocked(), c));
+  };
+  P.setLevel = function (n) { if (n < 1 || n > P.unlocked()) return; lsSet('sg.level', String(n)); persist(true); var u = new URL(location.href); u.searchParams.delete('level'); if (u.href !== location.href) location.href = u.href; else reloadSoon(); };
   function reloadSoon() { setTimeout(function () { location.reload(); }, 60); }
 
   // the Claude preview's per-person storage (absent everywhere else)
@@ -409,6 +431,7 @@
   // ---------------------------------------------------------------- start: code first, then the island
   function start() {
     B.stage = 'code';
+    B.level = P.level(); MODELS = MODELS_BY_LEVEL[B.level] || MODELS_BY_LEVEL[1];
     var t0 = performance.now();
     var dev = Q.has('dev');
     var code = dev ? Promise.reject(new Error('dev')) : B.fetchAsset(APP, { onProgress: function (g, t) { if (t) B.launcher.progress(0.02 + 0.26 * g / t); }, label: 'code' })

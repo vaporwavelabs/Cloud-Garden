@@ -2,6 +2,7 @@
 // Reads the full-quality originals in models-src/ and writes into src/:
 //   floating_island.gltf/.bin        textures as WebP at most 1024 px, geometry meshopt-compressed  (14.5 MB -> 4.4 MB)
 //   floating_island_lite.gltf/.bin   512 px textures and a simplified mesh, for slow links           (2.7 MB)
+//   floating_island_l2*.gltf/.bin    Level 2 (made by level2/gen.mjs from the blueprint), full and light
 //   creature/creature.gltf/.bin      the Sprout                                                       (1.0 MB -> 0.3 MB)
 // Positions stay float (the game reads island geometry for physics and weather), so they use meshopt's exponential
 // filter, which glTF Transform only applies to animation by default: the patch below turns it on for POSITION.
@@ -62,4 +63,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const M = join(ROOT, 'models-src'), S = join(ROOT, 'src');
 await optimize(join(M, 'floating_island.gltf'), join(S, 'floating_island.gltf'), 1024, 80, 'floating_island.bin', false);
 await optimize(join(M, 'floating_island.gltf'), join(S, 'floating_island_lite.gltf'), 512, 72, 'floating_island_lite.bin', true);
+await optimize(join(M, 'l2/floating_island_l2.gltf'), join(S, 'floating_island_l2.gltf'), 1024, 80, 'floating_island_l2.bin', false);
+await optimize(join(M, 'l2/floating_island_l2.gltf'), join(S, 'floating_island_l2_lite.gltf'), 512, 72, 'floating_island_l2_lite.bin', true);
 await optimize(join(M, 'creature/creature.glb'), join(S, 'creature/creature.gltf'), 1024, 82, 'creature.bin', false);

@@ -25,9 +25,13 @@ import { loadModel, MeshoptDecoder } from './ui/gltf-json.js';
 import { createPlantLevel } from './ui/plant-level.js';
 import { FluidSim, IslandCollider } from './fluid/fluid-core.js';
 import { FluidRenderer, FluidPass } from './fluid/fluid-render.js';
+import { createGfx } from './engine/gfx.js';
 
 const params = new URLSearchParams(location.search);
-const TEST = params.has('test');          // deterministic stepping driven by window.__api.advance()
+const TEST = params.has('test');
+// island level: the boot loader picks one level (?level=N or the player's saved choice) and loads only that island's model
+const LEVEL = Math.max(1, Math.min(2, +(window.__boot && window.__boot.level) || +params.get('level') || 1));
+window.__level = LEVEL;          // deterministic stepping driven by window.__api.advance()
 const QUALITY = { high: { fluid: 3000, layer: [4, 2], fluidScale: 0.75, petals: 260, pr: 2, look: 'med' },    // look = lighting/weather preset
                   low:  { fluid: 800,  layer: [3, 1], fluidScale: 0.5, petals: 90,  pr: 1, look: 'low' } };
 let quality = params.get('quality') === 'low' ? 'low' : 'high';
@@ -45,9 +49,15 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.localClippingEnabled = true;   // the sprout peeking out of the house window is clipped at the sill
 document.body.appendChild(renderer.domElement);
+// graphics engine: device tier, texture manager, per-level looks, adaptive render scale (engine/gfx.js)
+const gfx = createGfx(renderer, { getQuality: () => quality, getPixelCap: () => Q.pr,
+  onScale: () => { renderer.setSize(innerWidth, innerHeight); try { lighting.setSize(innerWidth, innerHeight); } catch (e) {} } });
+window.__gfx = gfx;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.05, 400);
 const HOME_POS = new THREE.Vector3(-0.124, 4.48, 11.985), HOME_TARGET = new THREE.Vector3(-0.124, 1.48, -0.04);
+// Level 2: the island grew toward the camera (its centre sits at z 1.55) and wider, so the home view looks at the new centre from a little higher
+if (LEVEL === 2) { HOME_TARGET.set(0, 1.2, 1.4); HOME_POS.set(0, 5.6, 14.6); }
 camera.position.copy(HOME_POS);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(HOME_TARGET); controls.enableDamping = true; controls.minDistance = 3; controls.maxDistance = 40;
@@ -102,6 +112,11 @@ let canopyPoints = [];             // island-local points on the canopy surface 
 let cloudInfos = [];               // { obj, rest, x,v (spring), s,vs (squash), hits:[Vector4], amps:[], uniforms }
 let hf = null;                     // cloud surface heightfield { x0, z0, es, nx, nz, h:Float32Array, owner:Int16Array }
 let poolCenter = new THREE.Vector3();
+let pondWater = null, pondT = 0;
+// Level 2 walk data: the Sprouts' walk map and no-go zones (pond + its drinking spot) for the bigger island
+const L2 = LEVEL === 2 ? { walkmapUrl: new URL('./creature/walkmap_l2.json', import.meta.url).href, zones: null } : null;
+const L2_READY = L2 ? fetchJSONRetry(new URL('./creature/zones_l2.json', import.meta.url).href).then((j) => { L2.zones = j.zones; L2.pond = j.pond; return j; }) : Promise.resolve(null);
+function fetchJSONRetry(url) { const f = window.__boot && window.__boot.fetchAsset; return (f ? f(url) : fetch(url)).then((r) => (r.json ? r.json() : JSON.parse(new TextDecoder().decode(r)))); }
 const petals = [];                 // { kind:'orig'|'inst', obj|idx, body, attached, threshold, localMatrix, phase }
 let petalInst, petalGeo, petalMatThree;
 let simTime = 0;
@@ -118,8 +133,10 @@ loader.setMeshoptDecoder(MeshoptDecoder);   // the island and Sprout models are 
 let creature = null;
 loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_island.gltf', async (gltf) => {
   const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
+  if (L2) { try { await L2_READY; } catch (e) { console.warn('level 2 zones failed', e); } }
   islandObj = root.getObjectByName('Island');   // identity in the glTF scene; physics moves this node, not root
-  root.traverse(o => { if (o.isMesh && o.material?.map) o.material.map.anisotropy = 4; });
+  gfx.adopt(root, { level: LEVEL });   // textures: colour space, wrapping, filtering, size budget, GPU upload; Level 2 material looks
+  pondWater = root.getObjectByName('Pond_Water') || null;
   lighting.attachModel(root, { windowLightParent: islandObj });   // window light rides the spinning island
   setupIsland(root); setupClouds(root); setupPetals(root); setupFluid(root); setupLanternGlow(root);
   // physics drives the petals -> no wind-sway hook on them; rain/snow height map auto-rebakes when the Island node moves
@@ -128,14 +145,17 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   // (card v2) the plane always sits beyond the island's bounding sphere, so the island, tree and house are in front of it from any angle
   { const ib = new THREE.Box3().setFromObject(islandObj); window.__cardFit = card.fit(islandObj, { bottomY: ib.min.y - 1.95 }); frameHome(true); }
   // Sprouts are planted from the menu (none at load); saved ones come back
-  garden = createGarden({ scene, islandObj, loader, voice, onEvent: (sp, e) => { if (game) game.onEvent(sp, e); }, onRemove: (sp) => { if (game) game.onRemove(sp); }, getHours: () => lighting.getHours(), getWeather: getWeatherForSprouts, onChange: () => { creature = garden.list.find(s => s.ready)?.creature || null; window.__creature = creature; renderSproutUI(); },
+  garden = createGarden({ scene, islandObj, loader, voice, ...(L2 ? { zones: L2.zones, creatureOpts: { walkmapUrl: L2.walkmapUrl } } : {}), onEvent: (sp, e) => { if (game) game.onEvent(sp, e); }, onRemove: (sp) => { if (game) game.onRemove(sp); }, getHours: () => lighting.getHours(), getWeather: getWeatherForSprouts, onChange: () => { try { gfx.adopt(scene); } catch (e) {} creature = garden.list.find(s => s.ready)?.creature || null; window.__creature = creature; renderSproutUI(); },
     // my SPH water spreads ~0.25 onto both stream banks: measured wet footprint as an extra no-go polygon (spring + stream come from DEFAULT_AVOID_ZONES)
     extraZones: [{ id: 'stream-overflow', type: 'polygon', points: [[-1.25, 1.5], [-1.2, 1.4], [-1.1, 1.25], [-1.05, 1.2], [-0.85, 1], [-0.75, 0.95], [-0.65, 0.95], [-0.5, 1], [-0.35, 1.15], [-0.35, 1.35], [-0.4, 1.6], [-0.5, 1.85], [-0.7, 1.85], [-0.9, 1.8], [-1.15, 1.65], [-1.2, 1.6], [-1.25, 1.55]] }] });
   window.__garden = garden;
   // Sprout Garden: needs, levels, seed drops, shop and cross-breeding (ui/garden-game.js)
   game = createGardenGame({ garden, voice, getWeather: getWeatherForSprouts, isNight: () => (lighting.state.sunUp ?? 1) < 0.35, notify,
     onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
-    onChange: () => renderSproutUI() });
+    onChange: () => renderSproutUI(), onLevelUp: (sp, lvl) => { if (lvl >= 2) unlockIsland(2, sp); } });
+  // a Sprout that already reached level 2 before islands could grow unlocks Level 2 too (quietly; the menu shows it)
+  if (maxSproutLevel() >= 2 && envUnlocked() < 2) unlockIsland(2, null, true);
+  renderLevelSeg();
   window.__game = game; renderSproutUI();
   window.__fiBooted = true; const fatal = document.getElementById('fiFatal'); if (fatal) fatal.remove();
   const restoreP = TEST ? Promise.resolve() : garden.restore().catch(e => console.error('sprout restore failed', e));
@@ -162,6 +182,34 @@ function localBox(obj, relTo) {   // bbox of obj geometry in relTo's local space
   return box;
 }
 
+// ------------------------------------------------------------------ island levels: as the Sprouts level up, so does their island
+const LEVEL_NAMES = { 1: 'Cherry Hill', 2: 'Redwood Pond' };
+const readLS = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+function envUnlocked() { return Math.max(1, Math.min(2, +readLS('sg.envLevel', 1) || 1)); }
+function maxSproutLevel() { const g = readLS('sg.game', {}); return Math.max(1, ...Object.values((g && g.stats) || {}).map((s) => +(s && s.level) || 1)); }
+function goToLevel(n) { const P = window.__boot && window.__boot.profiles; if (P && P.setLevel) { P.setLevel(n); return; }
+  try { localStorage.setItem('sg.level', String(n)); } catch (e) {} const u = new URL(location.href); u.searchParams.delete('level'); location.href = u.href; }
+function unlockIsland(n, sp, quiet) {
+  if (envUnlocked() >= n) return; try { localStorage.setItem('sg.envLevel', String(n)); } catch (e) {} renderLevelSeg();
+  if (quiet || LEVEL >= n) return; showGrowCard(n, sp);
+}
+function showGrowCard(n, sp) {
+  if (document.getElementById('growCard')) return;
+  const d = document.createElement('div'); d.id = 'growCard'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Your island can grow');
+  d.innerHTML = `<div class="gc-in"><div class="gc-t">🌳 Your island can grow!</div><div class="gc-s"></div><div class="gc-b"><button class="gc-go">Grow the island</button><button class="gc-later">Later</button></div></div>`;
+  d.querySelector('.gc-s').textContent = `${sp ? sp.name + ' reached level ' + n + '.' : 'A Sprout reached level ' + n + '.'} Level ${n}, ${LEVEL_NAMES[n]}, is a bigger island with a lily pond, a dock, stone paths and redwoods.`;
+  d.querySelector('.gc-go').onclick = () => { d.querySelector('.gc-s').textContent = 'Growing the island…'; try { game && game.save && game.save(); } catch (e) {} setTimeout(() => goToLevel(n), 150); };
+  d.querySelector('.gc-later').onclick = () => { d.remove(); notify('You can grow the island any time.', 'Menu → Island → Level ' + n); };
+  document.body.appendChild(d);
+}
+function renderLevelSeg() {
+  const seg = document.getElementById('levelSeg'); if (!seg) return; const unl = envUnlocked(); seg.textContent = '';
+  for (let n = 1; n <= 2; n++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = (n > unl ? '🔒 ' : '') + 'Level ' + n; b.title = n > unl ? `Unlocks when a Sprout reaches level ${n}` : LEVEL_NAMES[n];
+    b.classList.toggle('on', n === LEVEL); b.disabled = n > unl; if (n !== LEVEL && n <= unl) b.onclick = () => goToLevel(n); seg.appendChild(b); }
+  const h = document.getElementById('levelHint'); if (h) h.textContent = unl < 2 ? 'Level 2 unlocks when a Sprout reaches level 2.' : LEVEL_NAMES[LEVEL];
+}
+window.__levels = { unlockIsland, showGrowCard, envUnlocked, goToLevel, LEVEL };
+
 // ------------------------------------------------------------------ island: floating rigid body with buoyancy spring + damped spin
 function setupIsland(root) {
   const grass = localBox(root.getObjectByName('Grass_Top'), islandObj), base = localBox(root.getObjectByName('Island_Base'), islandObj);
@@ -183,18 +231,21 @@ function setupIsland(root) {
   world.addBody(islandBody);
   islandBody.userData = { kind: 'island', topY };
   // waterfall lip (island-local): the frontmost waterfall vertices near grass height
-  waterfallMesh = root.getObjectByName('Waterfall');
+  waterfallMesh = root.getObjectByName('Waterfall') || null;
+  const v = new THREE.Vector3();
+  if (waterfallMesh) {
   const p = waterfallMesh.geometry.attributes.position, m = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(islandObj.matrixWorld).invert(), waterfallMesh.matrixWorld);
-  const v = new THREE.Vector3(); let best = -1e9; const pts = [];
+  let best = -1e9; const pts = [];
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); pts.push(v.clone()); }
   for (const q of pts) if (q.y > topY - 0.35 && q.y < topY + 0.1 && q.z > best) best = q.z;
   const lip = pts.filter(q => q.y > topY - 0.35 && q.z > best - 0.12); lipLocal.set(0, 0, 0); lip.forEach(q => lipLocal.add(q)); lipLocal.divideScalar(lip.length);
   lipDirLocal.set(lipLocal.x - cx, 0, lipLocal.z - cz).normalize();
+  } else { const pond = root.getObjectByName('Pond_Water'); if (pond) localBox(pond, islandObj).getCenter(lipLocal); lipDirLocal.set(0, 0, 1); }   // Level 2: no waterfall, the pond is the water
   // canopy spawn points (island-local)
   const can = root.getObjectByName('Tree_Canopy'), cp = can.geometry.attributes.position, cm = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(islandObj.matrixWorld).invert(), can.matrixWorld);
   const cc = localBox(can, islandObj).getCenter(new THREE.Vector3());
   for (let i = 0; i < cp.count; i += 37) { v.fromBufferAttribute(cp, i).applyMatrix4(cm); if (v.y > cc.y - 0.6) canopyPoints.push(v.clone()); }
-  islandObj.userData.geom = { cx, cz, R, topY, bottomY: base.min.y };
+  islandObj.userData.geom = { cx, cz, R, Rf: Math.max(grass.max.x - grass.min.x, grass.max.z - grass.min.z) / 2, topY, bottomY: base.min.y };   // Rf: framing radius (Level 2 is an oval)
 }
 function grassTopY(root, cx, cz, box) {   // highest grass vertex near the centre = walking surface
   const g = root.getObjectByName('Grass_Top'), p = g.geometry.attributes.position, m = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(islandObj.matrixWorld).invert(), g.matrixWorld), v = new THREE.Vector3();
@@ -205,7 +256,7 @@ function grassTopY(root, cx, cz, box) {   // highest grass vertex near the centr
 // ------------------------------------------------------------------ clouds: upright spring-mass jiggle + vertex-shader impact ripples, heightfield collider
 function setupClouds(root) {
   const clouds = []; root.getObjectByName('Clouds').children.forEach(o => { if (/^Cloud_/.test(o.name)) clouds.push(o); });
-  const pool = root.getObjectByName('Waterfall_Pool'); new THREE.Box3().setFromObject(pool).getCenter(poolCenter);
+  const pool = root.getObjectByName('Waterfall_Pool') || root.getObjectByName('Pond_Water'); if (pool) new THREE.Box3().setFromObject(pool).getCenter(poolCenter);
   clouds.forEach((obj, ci) => {
     const mesh = obj.isMesh ? obj : obj.getObjectByProperty('isMesh', true);
     const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
@@ -340,6 +391,7 @@ let waterMode = FLUID_OK ? 'fluid' : 'sheet';     // 'fluid' | 'sheet' | 'off'
 let emitAcc = 0, fluidMs = 0, impactAcc = new Map(), impactT = 0, springObj = null;
 const emitLocal = new THREE.Vector3(), emitDirLocal = new THREE.Vector3();
 function setupFluid(root) {
+  if (!waterfallMesh) { waterMode = 'off'; applyWaterMode(); const b = document.getElementById('water'); if (b) b.style.display = 'none'; return; }   // Level 2 has a still pond, no stream
   const inv = new THREE.Matrix4().copy(islandObj.matrixWorld).invert(), g = islandObj.userData.geom;
   const base = root.getObjectByName('Island_Base'), grass = root.getObjectByName('Grass_Top');
   const bb = localBox(base, islandObj).union(localBox(grass, islandObj));
@@ -385,7 +437,7 @@ function setupFluid(root) {
 }
 function applyWaterMode() {
   const fluidOn = waterMode === 'fluid';
-  waterfallMesh.visible = waterMode === 'sheet';
+  if (waterfallMesh) waterfallMesh.visible = waterMode === 'sheet';
   fluidPass.enabledFluid = fluidOn; if (!fluidOn) fluidSim.killAll();
   if (springObj) { springObj.visible = fluidOn; springObj.userData.ring.visible = fluidOn; }
   const b = document.getElementById('water'); if (b) b.textContent = 'Water: ' + waterMode;
@@ -600,6 +652,7 @@ function setQuality(qn) { quality = qn; Q = QUALITY[qn]; renderer.setPixelRatio(
   lighting.setQuality(Q.look); fx.setQuality(Q.look); lighting.setSize(innerWidth, innerHeight); document.getElementById('qual').value = Q.look;
   fluidSim.setCap(Q.fluid); fluidPass.setScale(Q.fluidScale);
   document.querySelectorAll('#qualSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === qn));
+  gfx.applyQuality();
 }
 const $ = (id) => document.getElementById(id);
 $('shake').onclick = () => shake(1.2);
@@ -607,7 +660,7 @@ $('spinL').onclick = () => spin(5);
 $('spinR').onclick = () => spin(-5);
 $('tilt').onclick = () => { islandBody.angularVelocity.x += 1.1; islandBody.angularVelocity.z -= 0.7; islandBody.wakeUp(); };
 $('reset').onclick = resetAll;
-$('water').onclick = () => { const order = FLUID_OK ? ['fluid', 'sheet', 'off'] : ['sheet', 'off']; waterMode = order[(order.indexOf(waterMode) + 1) % order.length]; applyWaterMode(); };
+$('water').onclick = () => { if (!waterfallMesh) return; const order = FLUID_OK ? ['fluid', 'sheet', 'off'] : ['sheet', 'off']; waterMode = order[(order.indexOf(waterMode) + 1) % order.length]; applyWaterMode(); };
 document.querySelectorAll('#qualSeg button').forEach(b => b.onclick = () => chooseQuality(b.dataset.v));
 const typing = () => { const a = document.activeElement; return !!a && (/^(INPUT|TEXTAREA|SELECT|IFRAME)$/.test(a.tagName) || a.isContentEditable); };
 addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); if (k === 'escape') { if (document.body.classList.contains('menu-open')) { setMenu(false); return; } if (sproutView && sproutView.following()) { sproutView.stop({ home: true }); return; } setMenu(false); return; } if (typing() || e.metaKey || e.ctrlKey || e.altKey) return; if (k === 's') shake(1.2); if (k === 'r') resetAll(); if (k === 'w') $('water').click(); if (k === 'q') chooseQuality(quality === 'high' ? 'low' : 'high'); if (k === 'c') recenter(); if (k === 'h' && houseMode) houseMode.toggle(); });
@@ -771,7 +824,7 @@ function islandBound() {   // rotation-stable sphere (world AABB would swell as 
   if (g) {
     const c = islandObj.localToWorld(new THREE.Vector3(g.cx, ((g.topY ?? 0) + g.bottomY) * 0.5, g.cz));
     const hy = Math.abs((g.topY ?? 0) - g.bottomY) * 0.5;
-    return { c, r: Math.sqrt(g.R * g.R + hy * hy) };
+    const R = g.Rf || g.R; return { c, r: Math.sqrt(R * R + hy * hy) };
   }
   const s = new THREE.Sphere(); new THREE.Box3().setFromObject(islandObj).getBoundingSphere(s);
   return { c: s.center.clone(), r: s.radius };
@@ -1084,7 +1137,7 @@ sproutView = createSproutView({
 });
 window.__sproutView = sproutView;
 let lastPlace = null;
-let prefQuality = LS.get('quality', quality) === 'low' ? 'low' : (quality || 'high');
+let prefQuality = LS.get('quality', params.get('quality') ? quality : gfx.suggestQuality()) === 'low' ? 'low' : (quality || 'high');
 function chooseQuality(qn) { prefQuality = qn; LS.set('quality', qn); setQuality(qn); }
 // ---- house mode: a close-up of the house, its cherry tree and the sprouts. The 3D weather card stays behind the house
 // on wide screens (on phones it steps aside, it is too big to read that close). The house button (or H) leaves house mode.
@@ -1144,12 +1197,12 @@ if (prefQuality !== quality && !params.get('quality')) setQuality(prefQuality);
 let last = performance.now(), frames = 0, fpsT = last;
 window.__fpsChip = createFpsChip({ getText: () => hud.textContent, getFps: () => stats.fps });
 function render() { maybeFit(); tickRecenter(); controls.update(); if (sproutView) sproutView.adoptZoom(); lighting.render(); }
-function hudText() { window.__fpsChip && window.__fpsChip.update(); hud.textContent = `fps ${stats.fps.toFixed(0)} · physics ${stats.simMs.toFixed(1)} ms · ${lighting.getQuality()}\nspin ${islandBody ? islandBody.angularVelocity.y.toFixed(2) : 0} rad/s · shake ${agitation.toFixed(1)}\npetals loose ${stats.detached} (spawned ${stats.spawned})\nwater ${waterMode}: ${fluidSim.liveCount} particles · fluid ${fluidMs.toFixed(1)} ms · cloud hits ${stats.waterHits}${garden && garden.list.length ? `\nSprouts ${garden.list.length}: ${garden.list.map(s => s.name + ' ' + (s.creature && s.ready ? s.creature.getState().task : '…')).join(', ')} · ${(stats.creatureMs || 0).toFixed(2)} ms` : ''}`; }
+function hudText() { window.__fpsChip && window.__fpsChip.update(); hud.textContent = `fps ${stats.fps.toFixed(0)} · physics ${stats.simMs.toFixed(1)} ms · ${lighting.getQuality()}\nspin ${islandBody ? islandBody.angularVelocity.y.toFixed(2) : 0} rad/s · shake ${agitation.toFixed(1)}\npetals loose ${stats.detached} (spawned ${stats.spawned})\nwater ${waterMode}: ${fluidSim.liveCount} particles · fluid ${fluidMs.toFixed(1)} ms · cloud hits ${stats.waterHits}\ngfx ${(() => { const r = gfx.report(); return `${r.tier} tier · ${r.textures} textures ~${r.gpuMB} MB · scale ${r.scale} · pr ${r.pixelRatio}`; })()}${garden && garden.list.length ? `\nSprouts ${garden.list.length}: ${garden.list.map(s => s.name + ' ' + (s.creature && s.ready ? s.creature.getState().task : '…')).join(', ')} · ${(stats.creatureMs || 0).toFixed(2)} ms` : ''}`; }
 const loopErr = { n: 0, last: 0 };
 function loop() { const now = performance.now(); const dt = Math.max(0, (now - last) / 1000); last = now;
   // one bad frame must not freeze the island or flood the console: log it, skip the frame, keep going;
   // a burst of failures (> 30 in 5 s) drops to light quality once, which removes the heaviest effects
-  try { tickClock(dt); step(dt); if (sproutView) sproutView.update(dt); render(); }
+  try { tickClock(dt); step(dt); gfx.frame(dt, stats.fps); if (pondWater && pondWater.material.map) { pondT += dt; pondWater.material.map.offset.set(Math.sin(pondT * 0.21) * 0.03, pondT * 0.012); } if (sproutView) sproutView.update(dt); render(); }
   catch (e) { if (now - loopErr.last > 5000) loopErr.n = 0; loopErr.n++; loopErr.last = now; if (loopErr.n === 1 || loopErr.n % 300 === 0) reportError('Island animation', e, { quiet: loopErr.n > 1 });
     if (loopErr.n === 30 && !loopErr.degraded) { loopErr.degraded = true; try { setQuality('low'); notify('Switched to light mode to keep the island running.'); } catch (er) {} } }
   frames++; if (now - fpsT > 500) { stats.fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; hudText(); } }

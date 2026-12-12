@@ -31,14 +31,14 @@ export function varietyTraits(s, v) {
 }
 
 const mkKey = () => 'sp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-export function createGarden({ scene, islandObj, loader, getHours, getWeather, extraZones = [], max = 3, onChange = () => {}, voice = null, onEvent = null, onRemove = null }) {
+export function createGarden({ scene, islandObj, loader, getHours, getWeather, extraZones = [], zones: zonesOverride = null, creatureOpts = null, max = 3, onChange = () => {}, voice = null, onEvent = null, onRemove = null }) {
   const list = []; let uid = 1;
   const store = { load() { try { const v = JSON.parse(localStorage.getItem('sg.sprouts') || '[]'); return Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []; } catch (e) { return []; } },
     save() { try { localStorage.setItem('sg.sprouts', JSON.stringify(list.filter((s) => !s.removed).map((s) => { const p = s.pos(); const b = { seed: s.seed, vita: s.vita, key: s.key, ...(s.nick ? { nick: s.nick } : {}) }; return p ? { ...b, x: +p.x.toFixed(3), z: +p.z.toFixed(3) } : b; }))); } catch (e) { console.warn('saving sprouts failed', e); } } };
   addEventListener('pagehide', () => store.save());
   const discovered = new Set((() => { try { const v = JSON.parse(localStorage.getItem('sg.discovered') || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch (e) { return []; } })());
   const saveDisc = () => { try { localStorage.setItem('sg.discovered', JSON.stringify([...discovered])); } catch (e) {} };
-  const zones = [...DEFAULT_AVOID_ZONES, ...extraZones];   // spring + stream + my measured SPH overflow polygon
+  const zones = zonesOverride || [...DEFAULT_AVOID_ZONES, ...extraZones];   // a level can bring its own (Level 2: pond + drinking spot)   // spring + stream + my measured SPH overflow polygon
   try { preloadCreature(undefined, loader); } catch (e) {}
   // voices are native: the creature registers itself with opts.voice (one shared createVoiceSystem) and unregisters on dispose()
 
@@ -48,7 +48,7 @@ export function createGarden({ scene, islandObj, loader, getHours, getWeather, e
     const sp = { id: uid++, seed, vita, key: key || mkKey(), nick: nick || null, name: nick || varietyName(seed, vita), variety: varietyName(seed, vita), ready: false, start };
     sp.pos = () => { const c = sp.creature; if (c && sp.ready) { const s = c.getState(); if (s && Number.isFinite(s.x) && Number.isFinite(s.z)) return s; } return sp.start ? { x: sp.start[0], z: sp.start[1] } : null; };
     list.push(sp); onChange();
-    const opts = { loader, variant: nativeVariant(seed, vita), avoidZones: zones, startHeading: Math.random() * 6.28, ...(voice ? { voice } : {}),
+    const opts = { loader, variant: nativeVariant(seed, vita), avoidZones: zones, startHeading: Math.random() * 6.28, ...(creatureOpts || {}), ...(voice ? { voice } : {}),
       onEvent: (e) => { if (onEvent && !sp.removed) onEvent(sp, e); }, ...(cOpts || {}) };
     try {
       const c = animate ? await spawnFromSeed(scene, islandObj, start || undefined, opts) : createCreature(scene, islandObj, { ...opts, start: start || undefined });

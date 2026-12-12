@@ -679,7 +679,7 @@ export function createCreature(scene, islandRoot, opts = {}) {
     C.fishSpots = (grid.spots.fish || []).filter((f) => {
       const ax = f.x - f.dir[0] * 0.24, az = f.z - f.dir[1] * 0.24;
       if (!spotOK(f.x, f.z) || !spotOK(ax, az)) return false;
-      for (let t = 0; t <= 1.0001; t += 0.05) if (inZone(f.x + f.dir[0] * 0.62 * t, f.z + f.dir[1] * 0.62 * t, 0)) return false;   // line over water
+      for (let t = 0; t <= 1.0001; t += 0.05) { const px = f.x + f.dir[0] * 0.62 * t, pz = f.z + f.dir[1] * 0.62 * t; for (const zn of C.zones) if (!zn.fishable && zoneDist(zn, px, pz) <= 0) return false; }   // line over water (a fishable pond is fine)
       return true;
     });
     C.spotSleep = snapSpot(grid.spots.sleep.x, grid.spots.sleep.z);
