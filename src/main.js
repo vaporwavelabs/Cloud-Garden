@@ -731,7 +731,7 @@ document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => { $(
 // ------------------------------------------------------------------ weather card (3D, behind the island) + advisory
 const ICON_URL = (n) => new URL('./icons/' + n + '.png', location.href).href;
 const card = new WeatherCard3D(scene, { iconUrl: ICON_URL, height: 11.0 });
-const backdrop = params.has('nobackdrop') ? null : createBackdrop(camera, scene, { style: LEVEL === 2 ? 'cream' : 'meadow' });
+const backdrop = params.has('nobackdrop') ? null : createBackdrop(camera, scene, { style: params.has('cream') ? 'cream' : 'meadow' })   // green meadow sky: the look in Thalrex's best screenshot;
 card.setSize(LS.get('cardSize', 1)); $('cardSize').value = card.size;
 $('cardSize').addEventListener('input', (e) => { card.setSize(+e.target.value); LS.set('cardSize', card.size); refreshOutputs(); });
 // Sprout Garden is just the game: the weather / clock card and the weather advisory flyer are off for good
