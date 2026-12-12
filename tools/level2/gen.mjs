@@ -278,6 +278,18 @@ const byName = (n) => R0.listNodes().find((x) => x.getName() === n);
 const island = byName('Island');
 // the Level 1 ground, stream and waterfall go; the house, cherry tree, fences, bush and smoke stay
 for (const n of ['Grass_Top', 'Island_Base', 'Waterfall', 'Stepping_Stones', 'Waterfall_Pool']) { const x = byName(n); if (x) x.dispose(); }
+// the reference house has brown wood trim and a brown shingle roof (Level 1's is red trim + salmon roof): recolour only those
+// two colour classes of the house atlas, keeping the painted shading (walls, door, windows and stone stay as they are)
+{ const hn = byName('House'), hm = hn && hn.getMesh() && hn.getMesh().listPrimitives()[0].getMaterial(), bt = hm && hm.getBaseColorTexture();
+  if (bt) { const { data, info } = await sharp(Buffer.from(bt.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const WOOD = [148, 110, 80], SHINGLE = [162, 118, 86];   // lighter and less red than the render shows them: the warm sun deepens them
+    for (let i = 0; i < data.length; i += 3) { const r = data[i], g = data[i + 1], b = data[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); if (mx < 30) continue;
+      const sat = (mx - mn) / mx, v = mx / 255; if (b >= g - 2 || g > r * 0.82) continue;
+      let t = null, k = 1; if (sat > 0.3 && v < 0.8) { t = WOOD; k = v / 0.62; } else if (sat > 0.18 && sat < 0.45 && v >= 0.8) { t = SHINGLE; k = v / 0.9; }
+      if (t) for (let c = 0; c < 3; c++) data[i + c] = Math.max(0, Math.min(255, Math.round(t[c] * k))); }
+    const jpg = await sharp(data, { raw: info }).jpeg({ quality: 90 }).toBuffer();
+    const nt = doc.createTexture('L2_House').setImage(new Uint8Array(jpg)).setMimeType('image/jpeg'); const nm = hm.clone().setName('L2_House').setBaseColorTexture(nt);
+    for (const pr of hn.getMesh().listPrimitives()) pr.setMaterial(nm); } }
 const sampler = { wrapS: 10497, wrapT: 10497 };
 function tex(name, bytes, mirrored = false) { const t = doc.createTexture(name).setImage(bytes).setMimeType('image/jpeg'); return t; }
 function mat(name, { map, normal = null, nScale = 1, rough = 0.9, metal = 0, color = [1, 1, 1, 1], emissive = null, double = false, mirror = false }) {
