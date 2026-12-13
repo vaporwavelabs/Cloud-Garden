@@ -19,6 +19,7 @@ import { createAdvisory } from './ui/advisory.js';
 import { createGarden, SEEDS, VITAS, varietyId, varietyName, varietyTraits } from './ui/sprouts.js';
 import { createGardenGame } from './ui/garden-game.js';
 import { createSproutView } from './ui/sprout-view.js';
+import { createFlyCam } from './ui/fly-cam.js';
 import { createVoiceSystem, attachVoiceToggle } from './creature/voice.js';
 import { createAmbience, attachAmbienceToggle } from './ui/ambience.js';
 import { preloadCreature } from './creature/creature.js';
@@ -67,7 +68,7 @@ controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MO
 controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.update();
 let lastManualOrbit = 0, recTween = null, recProgrammatic = false, userOrbitActive = false;
-let sproutView = null;
+let sproutView = null, flyCam = null;
 function markUserOrbit() {
   // only OrbitControls 'start' (two-finger / right-drag / wheel) is a genuine user orbit.
   // 'end' also fires on a lone pointercancel (viewport resize, iframe load) — ignore those.
@@ -734,6 +735,7 @@ function syncRendererToViewport() {
 }
 function aspectKey() { return innerWidth / innerHeight < 1.25 ? 'tall' : 'wide'; }
 function maybeFit() {
+  if (flyCam && flyCam.active()) return;
   if (houseMode && houseMode.on()) return;   // house mode keeps its own close-up of the house
   // Instant snap on the first JS turn after a size change; skip only a genuine user orbit (see markUserOrbit).
   const live = liveSig();
@@ -1201,6 +1203,11 @@ sproutView = createSproutView({
   recenter, cancelTween: cancelRecenterTween, LS, getOccluders: () => (islandObj ? [islandObj] : []),
 });
 window.__sproutView = sproutView;
+// fly mode: an on-screen joystick (and WASD) flies the camera around the island; "Done" flies back to the normal view
+flyCam = createFlyCam({ camera, controls, getIsland: () => islandObj, canFly: () => !!islandObj && !(plantLevel && plantLevel.active()),
+  onEnter: () => { if (sproutView && sproutView.following()) sproutView.stop({ home: false }); try { cancelRecenterTween(); } catch (e) {} },
+  onExit: () => { recenter(); } });
+window.__fly = flyCam;
 let lastPlace = null;
 let prefQuality = LS.get('quality', params.get('quality') ? quality : gfx.suggestQuality()) === 'low' ? 'low' : (quality || 'high');
 function chooseQuality(qn) { prefQuality = qn; LS.set('quality', qn); setQuality(qn); }
@@ -1261,13 +1268,13 @@ if (prefQuality !== quality && !params.get('quality')) setQuality(prefQuality);
 
 let last = performance.now(), frames = 0, fpsT = last;
 window.__fpsChip = createFpsChip({ getText: () => hud.textContent, getFps: () => stats.fps });
-function render() { maybeFit(); tickRecenter(); controls.update(); if (sproutView) sproutView.adoptZoom(); lighting.render(); }
+function render() { if (flyCam && flyCam.active()) { lighting.render(); return; } maybeFit(); tickRecenter(); controls.update(); if (sproutView) sproutView.adoptZoom(); lighting.render(); }
 function hudText() { window.__fpsChip && window.__fpsChip.update(); hud.textContent = `fps ${stats.fps.toFixed(0)} · physics ${stats.simMs.toFixed(1)} ms · ${lighting.getQuality()}\nspin ${islandBody ? islandBody.angularVelocity.y.toFixed(2) : 0} rad/s · shake ${agitation.toFixed(1)}\npetals loose ${stats.detached} (spawned ${stats.spawned})\nwater ${waterMode}: ${fluidSim.liveCount} particles · fluid ${fluidMs.toFixed(1)} ms · cloud hits ${stats.waterHits}\ngfx ${(() => { const r = gfx.report(); return `${r.tier} tier · ${r.textures} textures ~${r.gpuMB} MB · scale ${r.scale} · pr ${r.pixelRatio}`; })()}${garden && garden.list.length ? `\nSprouts ${garden.list.length}: ${garden.list.map(s => s.name + ' ' + (s.creature && s.ready ? s.creature.getState().task : '…')).join(', ')} · ${(stats.creatureMs || 0).toFixed(2)} ms` : ''}`; }
 const loopErr = { n: 0, last: 0 };
 function loop() { const now = performance.now(); const dt = Math.max(0, (now - last) / 1000); last = now;
   // one bad frame must not freeze the island or flood the console: log it, skip the frame, keep going;
   // a burst of failures (> 30 in 5 s) drops to light quality once, which removes the heaviest effects
-  try { tickClock(dt); step(dt); gfx.frame(dt, stats.fps); if (pondWater && pondWater.material.map) { pondT += dt; pondWater.material.map.offset.set(Math.sin(pondT * 0.21) * 0.03, pondT * 0.012); } if (sproutView) sproutView.update(dt); render(); }
+  try { tickClock(dt); step(dt); gfx.frame(dt, stats.fps); if (pondWater && pondWater.material.map) { pondT += dt; pondWater.material.map.offset.set(Math.sin(pondT * 0.21) * 0.03, pondT * 0.012); } if (sproutView) sproutView.update(dt); if (flyCam) flyCam.update(dt); render(); }
   catch (e) { if (now - loopErr.last > 5000) loopErr.n = 0; loopErr.n++; loopErr.last = now; if (loopErr.n === 1 || loopErr.n % 300 === 0) reportError('Island animation', e, { quiet: loopErr.n > 1 });
     if (loopErr.n === 30 && !loopErr.degraded) { loopErr.degraded = true; try { setQuality('low'); notify('Switched to light mode to keep the island running.'); } catch (er) {} } }
   frames++; if (now - fpsT > 500) { stats.fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; hudText(); } }
