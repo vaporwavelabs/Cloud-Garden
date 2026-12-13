@@ -124,6 +124,13 @@ export function createAmbience({ level = 1, getHours = () => 12, getWeather = ()
     src.connect(f); f.connect(g); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.6); src.start(t); src.stop(t + 4);
   }
 
+  function splash(k = 1) {   // a Sprout hitting the water: a short burst of bright, falling noise
+    if (!ctx || !started || settings.muted || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.01, src = ctx.createBufferSource(); src.buffer = splashBuf || (splashBuf = noiseBuffer(ctx, 1, 'white'));
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.45);
+    const g = out(rnd(-0.3, 0.3)); src.connect(f); f.connect(g); env(g, t, 0.01, 0.06 * clamp(k, 0.2, 1.5), 0.5); src.start(t, Math.random() * 0.4); src.stop(t + 0.6);
+  }
+  let splashBuf = null;
   function set(layer, v, tc = 0.6) { if (layer) layer.g.gain.setTargetAtTime(v, ctx.currentTime, tc); }
 
   function update(dt) {
@@ -170,7 +177,7 @@ export function createAmbience({ level = 1, getHours = () => 12, getWeather = ()
   function setVolume(v) { settings.volume = clamp(+v); saveSettings(settings); if (ctx && !settings.muted) master.gain.setTargetAtTime(settings.volume * 0.9, ctx.currentTime, 0.1); emit('volume'); }
 
   return {
-    level, name: look.name, update, unlock, setMuted, setVolume,
+    level, name: look.name, update, unlock, splash, setMuted, setVolume,
     isMuted: () => settings.muted, getVolume: () => settings.volume,
     get running() { return !!ctx && ctx.state === 'running' && started; },
     on(f) { listeners.add(f); return () => listeners.delete(f); },

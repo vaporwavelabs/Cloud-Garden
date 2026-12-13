@@ -181,7 +181,7 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = '15fd87ce1f';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = 'f3c10ac728';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' }, 3: { full: './floating_island_l3.gltf', lite: './floating_island_l3_lite.gltf' } };
@@ -773,7 +773,7 @@
     <div id="combo"><div><div id="comboName">—</div><div id="comboTraits"></div></div><button id="plant">🌱 Plant</button></div>
     <ul id="garden"></ul>
     <div class="row" id="sproutViewRow" style="margin-top:8px;align-items:center;gap:8px"><button class="pillbtn" id="viewSproutMenu" type="button" aria-pressed="false">View Sprout</button><span id="sproutViewMenuHint" style="font-size:12px;font-weight:700;color:var(--ink2)"></span></div>
-    <label>Behaviour <select id="behav"><option value="auto">Auto</option><option value="idle">Idle</option><option value="wander">Wander</option><option value="fish">Fish</option><option value="sleep">Sleep</option><option value="relax">Relax</option><option value="cheer">Cheer</option><option value="home">House</option><option value="roof">Roof</option><option value="grill">Fish &amp; grill</option><option value="water">Water</option><option value="clouds">Clouds</option></select></label>
+    <label>Behaviour <select id="behav"><option value="auto">Auto</option><option value="idle">Idle</option><option value="wander">Wander</option><option value="fish">Fish</option><option value="sleep">Sleep</option><option value="relax">Relax</option><option value="cheer">Cheer</option><option value="home">House</option><option value="roof">Roof</option><option value="grill">Fish &amp; grill</option><option value="water">Water</option><option value="clouds">Clouds</option><option value="swim">Swim</option><option value="dive">Dive</option><option value="float">Float ring</option></select></label>
     <div id="voiceHost" style="margin:6px 0"></div>
     <div id="ambHost" style="margin:6px 0"></div>
     <details><summary id="discSum">Discovered 0/20</summary><div id="disc"></div></details>

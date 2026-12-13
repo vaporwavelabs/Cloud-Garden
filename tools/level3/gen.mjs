@@ -128,7 +128,9 @@ function boulder(x, z, s, out, sink = 0.35) {
   const g = new THREE.IcosahedronGeometry(1, 2); jitter(g, 0.18, 1.6); g.scale(s * rr(1.0, 1.4), s * rr(0.62, 0.85), s * rr(0.9, 1.2)); sphereUV(g, 1.5, 1.2);
   place(g, x, Math.max(groundY(x, z), WATER_Y - 0.05) + s * (0.62 - sink), z, rr(0, 6.3)); out.push(g);
   if (onLand(x, z, 1.0)) ROCKS.push({ x, z, r: s * 1.15 });
+  ALLROCKS.push({ x, z, r: s * 1.2 });
 }
+const ALLROCKS = [], BOATS = [];
 // ---- bushes: lumpy clumps, with orange flower dots on top
 const BUSHES = [];
 function bush(x, z, s, leaves, flowers, nFlowers = 6) {
@@ -215,7 +217,7 @@ function rowboat(x, z, ang, out) {
   for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = i * (NV + 1) + j, b = a + NV + 1; I.push(a, b, a + 1, a + 1, b, b + 1); }
   const hull = geoFrom(P, U, I), parts = [hull];
   for (const tz of [-0.15, 0.2]) { const t = new THREE.BoxGeometry(W * 0.8, 0.02, 0.07); t.translate(0, -0.04, tz); boxUV(t, 3); parts.push(t); }
-  const g = merge(parts); place(g, x, WATER_Y + 0.06, z, ang); out.push(g);
+  const g = merge(parts); place(g, x, WATER_Y + 0.06, z, ang); out.push(g); BOATS.push({ x, z, r: 0.55 });
 }
 
 // ------------------------------------------------------------------ build everything
@@ -379,5 +381,17 @@ const spots = { sleep: { x: -0.25, z: 1.0, face: [0.3, 1] }, shelter: { x: -0.55
 writeFileSync(join(ROOT, 'src/creature/walkmap_l3.json'), JSON.stringify({ res: RES, x0: X0, z0: Z0, nx: NX, nz: NZ, walk, h, clear, spots, clearance: { obstacle: 0.15, edge: 0.1 } }));
 // zones: 'spring-pool' (where a thirsty Sprout drinks) in the shallows off the front beach; the lagoon is fishable
 const fr = shore(Math.PI * 0.5), zones = [{ id: 'spring-pool', type: 'circle', x: +(fr.x + fr.dir[0] * 0.75).toFixed(3), z: +(fr.z + fr.dir[1] * 0.75).toFixed(3), r: 0.5, fishable: true }];
-writeFileSync(join(ROOT, 'src/creature/zones_l3.json'), JSON.stringify({ zones, pond: { x: LAG.x, z: LAG.z, a: LAG.rx, b: LAG.rz }, waterY: WATER_Y, center: { x: MAIN.x, z: MAIN.z } }));
-console.log('level 3 written; walk cells', walk.join('').split('').filter((c) => c === '1').length, 'of', NX * NZ, 'palms', PALMS.length, 'bushes', BUSHES.length, 'rocks', ROCKS.length, 'fish', JSON.stringify(spots.fish));
+// swimming: a coarse grid of open water (deep enough, clear of rocks, boats, islands and the rim) and beach entry points
+const SR = 0.12, SX0 = LAG.x - LAG.rx, SZ0 = LAG.z - LAG.rz, SNX = Math.round(LAG.rx * 2 / SR) + 1, SNZ = Math.round(LAG.rz * 2 / SR) + 1, swim = [];
+const swimOK = (x, z) => { const dx = x - LAG.x, dz = z - LAG.z; if (Math.hypot(dx, dz) > lagR(Math.atan2(dz, dx)) * 0.9) return false;
+  if (groundY(x, z) > WATER_Y - 0.1) return false; for (const r of ALLROCKS) if (Math.hypot(x - r.x, z - r.z) < r.r + 0.12) return false;
+  for (const b of BOATS) if (Math.hypot(x - b.x, z - b.z) < b.r) return false; return true; };
+for (let j = 0; j < SNZ; j++) { let row = ''; for (let i = 0; i < SNX; i++) row += swimOK(SX0 + i * SR, SZ0 + j * SR) ? '1' : '0'; swim.push(row); }
+const entries = [];
+for (let k = 0; k < 28; k++) { const th = k / 28 * Math.PI * 2; let land = null, water = null;
+  for (let s = 0.5; s < 1.6; s += 0.01) { const x = MAIN.x + Math.cos(th) * MAIN.rx * s, z = MAIN.z + Math.sin(th) * MAIN.rz * s;
+    if (!water && !blocked(x, z)) land = [x, z]; else if (land && swimOK(x, z)) { water = [x, z]; break; } }
+  if (land && water && Math.hypot(water[0] - land[0], water[1] - land[1]) < 0.9) entries.push({ land: land.map((v) => +v.toFixed(3)), water: water.map((v) => +v.toFixed(3)) }); }
+const lagoon = { waterY: WATER_Y, res: SR, x0: SX0, z0: SZ0, nx: SNX, nz: SNZ, swim, entries };
+writeFileSync(join(ROOT, 'src/creature/zones_l3.json'), JSON.stringify({ zones, lagoon, pond: { x: LAG.x, z: LAG.z, a: LAG.rx, b: LAG.rz }, waterY: WATER_Y, center: { x: MAIN.x, z: MAIN.z } }));
+console.log('swim cells', swim.join('').split('').filter((c) => c === '1').length, 'entries', entries.length); console.log('level 3 written; walk cells', walk.join('').split('').filter((c) => c === '1').length, 'of', NX * NZ, 'palms', PALMS.length, 'bushes', BUSHES.length, 'rocks', ROCKS.length, 'fish', JSON.stringify(spots.fish));

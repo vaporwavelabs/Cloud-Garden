@@ -27,7 +27,10 @@ export const CLIP_INFO = {
 };
 export const WALK_STRIDE = 0.36;          // model units travelled per Walk cycle (two steps)
 export const CAST_RELEASE = 0.868;        // s into Cast when the line leaves the rod
-export const BEHAVIORS = ['auto', 'idle', 'wander', 'sleep', 'fish', 'cheer', 'shiver', 'relax', 'home', 'roof', 'grill', 'water', 'clouds', 'dance'];
+export const BEHAVIORS = ['auto', 'idle', 'wander', 'sleep', 'fish', 'cheer', 'shiver', 'relax', 'home', 'roof', 'grill', 'water', 'clouds', 'dance', 'swim', 'dive', 'float'];
+// Dec 2026 (Level 3 lagoon, opts.lagoon from zones_l3.json): swim (paddles about, sometimes dives), dive (dives at every stop),
+// float (drifts in the swim ring). opts.onRipple(x, z, strength, kind) tells the page where the water was touched
+// (kind: 'splash' | 'wake' | 'bubble' | 'ring') so it can ripple and splash. Without a lagoon these fall back to 'water'.
 // Dec 2026: home (goes inside, peeks out of the window, sleeps there at night), roof (climbs up and sits on the ridge),
 // grill (fishes a cloud fish and grills it in front of the house), water (drinks / splashes at the spring), clouds
 // (hops down onto the cloud sea, explores, floats back up in the swim ring)
@@ -1512,12 +1515,14 @@ export function createCreature(scene, islandRoot, opts = {}) {
     if (!custom) return pickAutoClassic();
     if (shelterWeather()) return pickAutoClassic();
     const P = PERS, w = { wander: 0.36, fish: C.fishSpots.length ? 0.24 : 0, sleep: 0.08, idle: 0.08, cheer: 0.05 * P.cheer, relax: 0.03 * P.relax, shiver: 0, shelterIdle: 0,
-      home: 0.08, roof: 0.06 * Math.sqrt(P.restless), water: 0.07, clouds: C.fishSpots.length ? 0.06 * Math.sqrt(P.restless) : 0 };
-    if (sleepyTime()) { w.home = 0.45 * P.sleepy; w.sleep = 0.15 * P.sleepy; w.wander = 0.25; w.idle = 0.15; w.fish *= 0.3; w.cheer *= 0.3; w.relax = 0; w.roof *= 0.3; w.clouds *= 0.2; w.water *= 0.5; }
-    if (RAINY.has(weather)) { w.roof = 0; w.clouds *= 0.3; w.home += 0.1; }
+      home: 0.08, roof: 0.06 * Math.sqrt(P.restless), water: 0.07, clouds: C.fishSpots.length ? 0.06 * Math.sqrt(P.restless) : 0, swim: o.lagoon ? 0.13 * Math.sqrt(P.restless) : 0 };
+    if (o.lagoon) { w.water *= 0.4; w.clouds *= 0.3; }   // on the lagoon the water itself is the fun
+    if (sleepyTime()) { w.swim *= 0.1; w.home = 0.45 * P.sleepy; w.sleep = 0.15 * P.sleepy; w.wander = 0.25; w.idle = 0.15; w.fish *= 0.3; w.cheer *= 0.3; w.relax = 0; w.roof *= 0.3; w.clouds *= 0.2; w.water *= 0.5; }
+    if (RAINY.has(weather)) { w.roof = 0; w.clouds *= 0.3; w.home += 0.1; w.swim *= 0.5; }
+    if (COLD.has(weather)) w.swim *= 0.2;
     if (RAINY.has(weather)) { w.cheer += 0.12; w.wander += 0.1; w.sleep *= 0.5; w.relax += 0.05; }   // out playing in the rain
     if (COLD.has(weather)) { if (P.likesCold > 0.6) { w.cheer += 0.12; w.wander += 0.1; } else w.shiver = 0.25 * (1 - P.likesCold); }
-    if (hot) { w.shelterIdle = 0.45 * (1 - P.likesHeat); w.relax += 0.15 * (1 - P.likesHeat * 0.5); w.sleep *= 0.4; }
+    if (hot) { w.swim += 0.2; w.shelterIdle = 0.45 * (1 - P.likesHeat); w.relax += 0.15 * (1 - P.likesHeat * 0.5); w.sleep *= 0.4; }
     w.idle /= P.restless; w.wander *= Math.sqrt(P.restless);
     let tot = 0; for (const k in w) tot += w[k];
     let r = rand() * tot; for (const k in w) { if ((r -= w[k]) <= 0) return k; }
@@ -1531,6 +1536,7 @@ export function createCreature(scene, islandRoot, opts = {}) {
     }
     const night = sleepyTime(), r = rand();
     if (night) return r < 0.5 ? 'home' : r < 0.62 ? 'sleep' : r < 0.85 ? 'wander' : 'idle';   // the house is where he sleeps
+    if (o.lagoon && !COLD.has(weather) && r >= 0.36 && r < 0.5) return 'swim';
     if (r < 0.36) { const q = rand(); if (q < 0.25) return 'home'; if (q < 0.45) return 'roof'; if (q < 0.65) return 'water'; if (q < 0.85 && C.fishSpots.length) return 'clouds'; }
     if (!C.fishSpots.length && r >= 0.42 && r < 0.70) return 'wander';
     if (COLD.has(weather) && r < 0.25) return 'shiver';
@@ -1587,6 +1593,8 @@ export function createCreature(scene, islandRoot, opts = {}) {
     if (carry || onGrill) dropFish();
     if (grill && grill.visible) scaleTo(grill, 0, 0.4);
     if (!freeOn && !away) return;
+    if (nodes.SwimRing && nodes.SwimRing.scale.x > 0.01 && clipName === 'FloatRing') { scaleTo(nodes.SwimRing, 0, 0.3); scaleTo(nodes.Duck, 0, 0.3); }
+    if (o.lagoon && pos.y < o.lagoon.waterY - 0.02) ripple(pos.x, pos.z, 1, 'splash');
     const a = anchor && spotOK(anchor[0], anchor[1]) ? anchor : nearestWalkable(pos.x, pos.z, C.mainComp) || [pos.x, pos.z];
     if (away) { const d = H2I(0.15, 0, 1.0); pos.set(d.x, groundAt(d.x, d.z), d.z); show(true); }
     yield* glide(a[0], groundAt(a[0], a[1]), a[1], { dur: 0.7, arc: 0.12 * KK(), clip: 'Idle', ease: true });
@@ -1796,6 +1804,80 @@ export function createCreature(scene, islandRoot, opts = {}) {
     scaleTo(nodes.SwimRing, 0, 0.3); scaleTo(nodes.Duck, 0, 0.3); play('Idle', { fade: 0.4 });
     freeOn = false; groundY = pos.y; anchor = null; yield* wait(0.4);
   }
+  // ---- lagoon: wade in from the beach, paddle about (wake ripples), dive under and pop up, or drift in the swim ring.
+  // The lagoon water is opaque, so whatever is below the surface simply is not seen: half-submerged = swimming.
+  const LG = o.lagoon || null;
+  function swimAt(x, z) { if (!LG) return false; const i = Math.round((x - LG.x0) / LG.res), j = Math.round((z - LG.z0) / LG.res); return j >= 0 && j < LG.nz && i >= 0 && i < LG.nx && LG.swim[j].charCodeAt(i) === 49; }
+  function clearSwim(ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(d / 0.08)); for (let k = 1; k <= n; k++) if (!swimAt(ax + (bx - ax) * k / n, az + (bz - az) * k / n)) return false; return true; }
+  function ripple(x, z, k = 1, kind = 'ring') { try { if (o.onRipple) o.onRipple(x, z, k * (o.scale / 0.42), kind); } catch (e) {} }
+  function pickSwim(cx, cz, home, reach = 2.4) {
+    for (let k = 0; k < 24; k++) { const a = rr(0, Math.PI * 2), d = rr(0.35, 1.2) * KK(), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+      if (Math.hypot(x - home[0], z - home[1]) > reach || !clearSwim(cx, cz, x, z)) continue;
+      if (C.members.some((m) => m !== self && m.pos && Math.hypot(m.pos.x - x, m.pos.z - z) < 0.35)) continue;
+      return [x, z]; }
+    return null;
+  }
+  function* swimTo(tx, tz, depth, { speed = SPEED * 0.5, clip = 'Walk', ts = 0.55, wakeEvery = 0.35, bobA = 0.012, kind = 'wake' } = {}) {
+    freeOn = true; if (path) setPath(null);
+    const sx = pos.x, sz = pos.z, sy = pos.y, d = Math.hypot(tx - sx, tz - sz), T = Math.max(0.25, d / speed), ty = LG.waterY - depth;
+    if (clip) play(clip, { restart: clipName !== clip, timeScale: ts, fade: 0.3 });
+    if (d > 0.02) desiredHeading = Math.atan2(tx - sx, tz - sz);
+    let t = 0, nw = 0;
+    while (t < T) { if (curTok != null && stopRequested(curTok)) throw STOP; const dt = yield; t += dt; const k = Math.min(1, t / T), e = k * k * (3 - 2 * k), ky = Math.min(1, t / 0.4);
+      pos.set(sx + (tx - sx) * e, sy + (ty - sy) * ky + Math.sin(simTime * 3.1 + self.id) * bobA, sz + (tz - sz) * e);
+      if ((nw -= dt) <= 0) { nw = wakeEvery; ripple(pos.x, pos.z, kind === 'bubble' ? 0.4 : 0.55, kind); } }
+  }
+  function* bobFor(sec, depth, tok, bobA = 0.014) {
+    let t = 0, nr = 0; const y0 = LG.waterY - depth;
+    while (t < sec) { if (curTok != null && stopRequested(curTok)) throw STOP; if (tok != null && stopRequested(tok)) return; const dt = yield; t += dt;
+      pos.y = y0 + Math.sin(simTime * 2.4 + self.id) * bobA; if ((nr -= dt) <= 0) { nr = 1.3; ripple(pos.x, pos.z, 0.3, 'ring'); } }
+  }
+  function* dive(home) {
+    const sx = pos.x, sz = pos.z, h = heading, fx = Math.sin(h), fz = Math.cos(h);
+    play('Cheer', { fade: 0.2, phase: 0 }); yield* wait(0.35);
+    yield* glide(sx + fx * 0.08, LG.waterY + 0.05 * KK(), sz + fz * 0.08, { dur: 0.3, clip: null, face: false, ease: true });   // a little hop
+    yield* glide(sx + fx * 0.2, LG.waterY - modelH * 1.6, sz + fz * 0.2, { dur: 0.4, clip: null, face: false });            // head first, under
+    ripple(pos.x, pos.z, 1.5, 'splash'); cloudPt.set(pos.x, LG.waterY + 0.01, pos.z); puff(cloudPt); emitGame('splash');
+    const nxt = pickSwim(pos.x, pos.z, home) || [pos.x, pos.z];
+    yield* swimTo(nxt[0], nxt[1], modelH * 1.6, { speed: SPEED * 0.6, clip: 'Walk', ts: 0.8, wakeEvery: 0.28, bobA: 0, kind: 'bubble' });   // a trail of bubbles
+    yield* glide(pos.x, LG.waterY - modelH * 0.4, pos.z, { dur: 0.35, clip: null, face: false, ease: true });                   // pop up
+    ripple(pos.x, pos.z, 1.1, 'splash'); cloudPt.set(pos.x, LG.waterY + 0.01, pos.z); puff(cloudPt);
+    play('Cheer', { fade: 0.2, phase: 0 }); yield* wait(CLIP_INFO.Cheer.dur * 0.8);
+  }
+  function* swimTask(tok, manual, mode = null) {
+    if (!LG || !LG.entries || !LG.entries.length) { yield* waterTask(tok, manual); return; }
+    if (!mode) mode = rand() < 0.3 ? 'float' : 'swim';
+    const ents = LG.entries.filter((e) => spotOK(e.land[0], e.land[1]));
+    if (!ents.length) { yield* waterTask(tok, manual); return; }
+    ents.sort((a, b) => Math.hypot(a.land[0] - pos.x, a.land[1] - pos.z) - Math.hypot(b.land[0] - pos.x, b.land[1] - pos.z));
+    const e = ents[Math.min(ents.length - 1, (rand() * Math.min(3, ents.length)) | 0)], ring = mode === 'float';
+    if (!(yield* walkTo(e.land[0], e.land[1], tok))) return;
+    anchor = [e.land[0], e.land[1]];
+    yield* turnTo(Math.atan2(e.water[0] - pos.x, e.water[1] - pos.z), tok, 1.0);
+    const depth = ring ? modelH * 0.1 : modelH * 0.55;   // the ring floats at the surface
+    if (ring) { play('FloatRing', { fade: 0.4 }); scaleTo(nodes.SwimRing, 1, 0.35); scaleTo(nodes.Duck, 1, 0.45); yield* wait(0.6); }
+    else { play('Cheer', { fade: 0.2, phase: 0 }); yield* wait(0.45); }
+    yield* glide(e.water[0], LG.waterY - depth, e.water[1], { dur: 0.8, arc: (ring ? 0.1 : 0.22) * KK(), clip: null, ease: true });   // hop in
+    ripple(pos.x, pos.z, ring ? 1.0 : 1.4, 'splash'); cloudPt.set(pos.x, LG.waterY + 0.01, pos.z); puff(cloudPt); emitGame('splash');
+    const trail = [[pos.x, pos.z]];
+    let legs = manual ? Infinity : 3 + ((rand() * 4) | 0);
+    while (legs-- > 0 && !stopRequested(tok)) {
+      const nxt = pickSwim(pos.x, pos.z, e.water); if (!nxt) break;
+      if (ring) yield* swimTo(nxt[0], nxt[1], depth, { speed: SPEED * 0.22, clip: 'FloatRing', ts: 1, wakeEvery: 0.8, bobA: 0.02 });
+      else yield* swimTo(nxt[0], nxt[1], depth, { speed: SPEED * 0.5, clip: 'Walk', ts: 0.6 });
+      trail.push([pos.x, pos.z]);
+      if (!ring && (mode === 'dive' || rand() < 0.35)) { yield* dive(e.water); trail.push([pos.x, pos.z]); yield* bobFor(0.6, depth, tok); }
+      else { if (!ring) play('Idle', { fade: 0.4 }); yield* bobFor(rr(1.2, 2.8), depth, tok, ring ? 0.02 : 0.014); if (ring && rand() < 0.4) desiredHeading = heading + rr(-1.5, 1.5); }
+    }
+    // back the way he came (the way is known to be open water), then out onto the sand
+    for (let i = trail.length - 2; i >= 0; i--) yield* swimTo(trail[i][0], trail[i][1], depth, ring ? { speed: SPEED * 0.3, clip: 'FloatRing', ts: 1, wakeEvery: 0.8, bobA: 0.02 } : { speed: SPEED * 0.55, clip: 'Walk', ts: 0.6 });
+    yield* glide(e.water[0], LG.waterY - depth, e.water[1], { dur: 0.3, clip: null, ease: true });
+    ripple(pos.x, pos.z, 0.9, 'splash');
+    yield* glide(e.land[0], groundAt(e.land[0], e.land[1]), e.land[1], { dur: 0.9, arc: 0.14 * KK(), clip: ring ? null : 'Walk', ease: true });
+    if (ring) { scaleTo(nodes.SwimRing, 0, 0.3); scaleTo(nodes.Duck, 0, 0.3); }
+    play('Idle', { fade: 0.4 }); freeOn = false; groundY = pos.y; anchor = null; yield* wait(0.4);
+    if (!ring && rand() < 0.5) { play('Shiver', { fade: 0.2 }); yield* wait(0.8); play('Idle', { fade: 0.3 }); }   // shake off the water
+  }
   // ---- planting: seed drops, wiggles, dirt puff, then the Grow clip pops him up
   let spawnReq = null, hidden = false, grownResolve = null;
   let danceY = 0, danceSpin = 0;   // Cloud Garden intro dance: extra hop + twirl on top of the normal pose
@@ -1896,6 +1978,9 @@ export function createCreature(scene, islandRoot, opts = {}) {
       else if (b === 'roof') yield* roofTask(tok, manual);
       else if (b === 'water') yield* waterTask(tok, manual);
       else if (b === 'clouds') yield* cloudsTask(tok, manual);
+      else if (b === 'swim') yield* swimTask(tok, manual, manual ? 'swim' : null);
+      else if (b === 'dive') yield* swimTask(tok, manual, 'dive');
+      else if (b === 'float') yield* swimTask(tok, manual, 'float');
       else if (b === 'cheer') yield* cheerTask(tok, manual);
       else if (b === 'dance') yield* danceTask(tok, manual);
       else if (b === 'shiver') yield* shiverTask(tok, manual);

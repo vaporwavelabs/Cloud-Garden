@@ -118,7 +118,7 @@ const SPIN_MAX = 0.8, SPIN_DAMP = 1.3;   // island turning: top speed (rad/s) an
 let pondWater = null, pondT = 0;
 // Level 2 walk data: the Sprouts' walk map and no-go zones (pond + its drinking spot) for the bigger island
 const L2 = LEVEL >= 2 ? { walkmapUrl: new URL(`./creature/walkmap_l${LEVEL}.json`, import.meta.url).href, zones: null } : null;   // Level 2 and up bring their own walk map + zones
-const L2_READY = L2 ? fetchJSONRetry(new URL(`./creature/zones_l${LEVEL}.json`, import.meta.url).href).then((j) => { L2.zones = j.zones; L2.pond = j.pond; return j; }) : Promise.resolve(null);
+const L2_READY = L2 ? fetchJSONRetry(new URL(`./creature/zones_l${LEVEL}.json`, import.meta.url).href).then((j) => { L2.zones = j.zones; L2.pond = j.pond; L2.lagoon = j.lagoon || null; return j; }) : Promise.resolve(null);
 function fetchJSONRetry(url) { const f = window.__boot && window.__boot.fetchAsset; return (f ? f(url) : fetch(url)).then((r) => (r.json ? r.json() : JSON.parse(new TextDecoder().decode(r)))); }
 const petals = [];                 // { kind:'orig'|'inst', obj|idx, body, attached, threshold, localMatrix, phase }
 let petalInst, petalGeo, petalMatThree;
@@ -140,6 +140,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   islandObj = root.getObjectByName('Island');   // identity in the glTF scene; physics moves this node, not root
   gfx.adopt(root, { level: LEVEL });   // textures: colour space, wrapping, filtering, size budget, GPU upload; Level 2 material looks
   pondWater = root.getObjectByName('Pond_Water') || null;
+  if (pondWater && L2 && L2.lagoon) setupRipples(pondWater);
   lighting.attachModel(root, { windowLightParent: islandObj });   // window light rides the spinning island
   setupIsland(root); setupClouds(root); setupPetals(root); setupFluid(root); setupLanternGlow(root);
   // physics drives the petals -> no wind-sway hook on them; rain/snow height map auto-rebakes when the Island node moves
@@ -148,7 +149,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   // (card v2) the plane always sits beyond the island's bounding sphere, so the island, tree and house are in front of it from any angle
   { const ib = new THREE.Box3().setFromObject(islandObj); window.__cardFit = card.fit(islandObj, { bottomY: ib.min.y - 1.95 }); frameHome(true); }
   // Sprouts are planted from the menu (none at load); saved ones come back
-  garden = createGarden({ scene, islandObj, loader, voice, ...(L2 ? { zones: L2.zones, creatureOpts: { walkmapUrl: L2.walkmapUrl } } : {}), onEvent: (sp, e) => { if (game) game.onEvent(sp, e); }, onRemove: (sp) => { if (game) game.onRemove(sp); }, getHours: () => lighting.getHours(), getWeather: getWeatherForSprouts, onChange: () => { try { gfx.adopt(scene); } catch (e) {} creature = garden.list.find(s => s.ready)?.creature || null; window.__creature = creature; renderSproutUI(); },
+  garden = createGarden({ scene, islandObj, loader, voice, ...(L2 ? { zones: L2.zones, creatureOpts: { walkmapUrl: L2.walkmapUrl, ...(L2.lagoon ? { lagoon: L2.lagoon, onRipple: addRipple } : {}) } } : {}), onEvent: (sp, e) => { if (game) game.onEvent(sp, e); }, onRemove: (sp) => { if (game) game.onRemove(sp); }, getHours: () => lighting.getHours(), getWeather: getWeatherForSprouts, onChange: () => { try { gfx.adopt(scene); } catch (e) {} creature = garden.list.find(s => s.ready)?.creature || null; window.__creature = creature; renderSproutUI(); },
     // my SPH water spreads ~0.25 onto both stream banks: measured wet footprint as an extra no-go polygon (spring + stream come from DEFAULT_AVOID_ZONES)
     extraZones: [{ id: 'stream-overflow', type: 'polygon', points: [[-1.25, 1.5], [-1.2, 1.4], [-1.1, 1.25], [-1.05, 1.2], [-0.85, 1], [-0.75, 0.95], [-0.65, 0.95], [-0.5, 1], [-0.35, 1.15], [-0.35, 1.35], [-0.4, 1.6], [-0.5, 1.85], [-0.7, 1.85], [-0.9, 1.8], [-1.15, 1.65], [-1.2, 1.6], [-1.25, 1.55]] }] });
   window.__garden = garden;
@@ -394,6 +395,57 @@ function petalForces() {       // flutter: quadratic drag with a leaf-like lift 
 let waterMode = FLUID_OK ? 'fluid' : 'sheet';     // 'fluid' | 'sheet' | 'off'
 let emitAcc = 0, fluidMs = 0, impactAcc = new Map(), impactT = 0, springObj = null;
 const emitLocal = new THREE.Vector3(), emitDirLocal = new THREE.Vector3();
+// ------------------------------------------------------------------ lagoon water that answers the Sprouts (Level 3): rings, wakes, splashes
+// Sprouts report where they touch the water (creature opts.onRipple). Each touch is a ring travelling out from that point,
+// drawn in the water's own shader (bent normals + a foam crest), and a splash throws droplets.
+const RIP_N = 24, ripData = Array.from({ length: RIP_N }, () => new THREE.Vector4(0, 0, -100, 0)), ripU = { uRip: { value: ripData }, uRipT: { value: 0 }, uRipNM: { value: new THREE.Matrix3() }, uRipM: { value: new THREE.Matrix4() } };
+let ripI = 0, ripClock = 0, drops = null; const dropList = [];
+function setupRipples(mesh) {
+  const m = mesh.material;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, ripU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRipP; uniform mat4 uRipM;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRipP = (uRipM * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vRipP; uniform vec4 uRip[${RIP_N}]; uniform float uRipT; uniform mat3 uRipNM;
+vec3 ripField() {   // xy: slope of the water surface, z: foam
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < ${RIP_N}; i++) { vec4 r = uRip[i]; float age = uRipT - r.z; if (age < 0.0 || age > 3.2) continue;
+    vec2 d = vRipP.xz - r.xy; float dist = length(d) + 1e-4, x = dist - age * 0.5 * (0.6 + 0.4 * r.w);
+    float env = r.w * exp(-age * 0.9) * exp(-x * x * 40.0) * (1.0 - exp(-dist * 30.0));
+    acc.xy += d / dist * cos(x * 30.0) * env;
+    acc.z += env * smoothstep(0.2, 0.9, sin(x * 30.0) * 0.5 + 0.5) * 0.85 + r.w * exp(-age * 2.5) * exp(-dist * dist * 30.0) * 0.9; }
+  return acc; }`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nvec3 rip = ripField(); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.0), clamp(rip.z, 0.0, 0.7));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + uRipNM * vec3(-rip.x * 1.1, 0.0, -rip.y * 1.1));');
+  };
+  { const pk = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => pk() + '|rip'; }   // own program, not one shared with other patched materials
+  m.needsUpdate = true;
+  const _im = new THREE.Matrix4(), _vm = new THREE.Matrix4();   // ripple points are island-local; the water mesh may be quantized/scaled
+  mesh.onBeforeRender = (r, sc, cam) => { _im.copy(islandObj.matrixWorld).invert(); ripU.uRipM.value.multiplyMatrices(_im, mesh.matrixWorld); _vm.multiplyMatrices(cam.matrixWorldInverse, islandObj.matrixWorld); ripU.uRipNM.value.getNormalMatrix(_vm); };
+  // droplets: one instanced mesh of small beads, thrown up by splashes and falling back
+  drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.018, 1), new THREE.MeshStandardMaterial({ color: 0xeefcff, roughness: 0.15, emissive: 0x9fe8ee, emissiveIntensity: 0.25 }), 96);
+  drops.count = 0; drops.frustumCulled = false; islandObj.add(drops);
+}
+function addRipple(x, z, k = 1, kind = 'ring') {
+  const w = kind === 'splash' ? 1 : kind === 'wake' ? 0.45 : kind === 'bubble' ? 0.3 : 0.35;
+  ripData[ripI++ % RIP_N].set(x, z, ripClock, Math.min(1.6, k * w));
+  if (kind === 'bubble') for (let i = 0; i < 2; i++) dropList.length < 96 && dropList.push({ p: new THREE.Vector3(x + (Math.random() - 0.5) * 0.06, L2.lagoon.waterY, z + (Math.random() - 0.5) * 0.06), v: new THREE.Vector3(0, 0.25, 0), t: 0, life: 0.25, s: 0.5 });
+  if (kind === 'splash') { const n = Math.round(8 + 8 * Math.min(1.5, k)); for (let i = 0; i < n && dropList.length < 96; i++) { const a = Math.random() * 6.28, sp = (0.25 + Math.random() * 0.45) * k;
+      dropList.push({ p: new THREE.Vector3(x, L2.lagoon.waterY + 0.02, z), v: new THREE.Vector3(Math.cos(a) * sp * 0.6, 0.9 + Math.random() * 0.9 * k, Math.sin(a) * sp * 0.6), t: 0, life: 1.2, s: 0.6 + Math.random() * 0.8 }); }
+    try { ambience.splash(Math.min(1.5, k)); } catch (e) {} }
+}
+const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _ds = new THREE.Vector3();
+function updateRipples(dt) {
+  if (!drops) return;
+  ripClock += dt; ripU.uRipT.value = ripClock;
+  const wy = L2.lagoon.waterY; let n = 0;
+  for (let i = dropList.length - 1; i >= 0; i--) { const d = dropList[i]; d.t += dt; d.v.y -= 3.2 * dt; d.p.addScaledVector(d.v, dt);
+    if (d.t > d.life || (d.p.y < wy && d.v.y < 0)) { if (d.p.y < wy && d.life > 0.5 && Math.random() < 0.3) ripData[ripI++ % RIP_N].set(d.p.x, d.p.z, ripClock, 0.12); dropList.splice(i, 1); } }
+  for (const d of dropList) { _ds.setScalar(d.s); _dm.compose(d.p, _dq, _ds); drops.setMatrixAt(n++, _dm); }
+  drops.count = n; drops.instanceMatrix.needsUpdate = true;
+}
+window.__ripple = (x, z, k, kind) => addRipple(x, z, k, kind);
+
 function setupFluid(root) {
   if (!waterfallMesh) { waterMode = 'off'; applyWaterMode(); const b = document.getElementById('water'); if (b) b.style.display = 'none'; return; }   // Level 2 has a still pond, no stream
   const inv = new THREE.Matrix4().copy(islandObj.matrixWorld).invert(), g = islandObj.userData.geom;
@@ -587,6 +639,7 @@ function step(dt) {
   stats.simMs = stats.simMs * 0.9 + (performance.now() - t0) * 0.1;
   if (voice) { try { voice.update(dt); } catch (e) { if (!step.voiceErr) { step.voiceErr = 1; console.warn('sprout voice update failed', e); } } }
   if (game) game.update(dt);
+  updateRipples(dt);
   try { ambience.update(dt); } catch (e) { if (!step.ambErr) { step.ambErr = 1; console.warn('ambience update failed', e); } }
   if (plantLevel) { plantLevel.update(dt); if (plantLevel.active()) { const w = islandBody.angularVelocity; w.y *= Math.exp(-dt * 10); } }   // hold the island still while planting
   if (garden) { const t1 = performance.now(); garden.update(dt, simTime); stats.creatureMs = (stats.creatureMs || 0) * 0.9 + (performance.now() - t1) * 0.1; }
