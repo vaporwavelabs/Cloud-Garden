@@ -20,6 +20,7 @@ import { createGarden, SEEDS, VITAS, varietyId, varietyName, varietyTraits } fro
 import { createGardenGame } from './ui/garden-game.js';
 import { createSproutView } from './ui/sprout-view.js';
 import { createFlyCam } from './ui/fly-cam.js';
+import { createExplore } from './ui/explore.js';
 import { createVoiceSystem, attachVoiceToggle } from './creature/voice.js';
 import { createAmbience, attachAmbienceToggle } from './ui/ambience.js';
 import { preloadCreature } from './creature/creature.js';
@@ -68,7 +69,7 @@ controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MO
 controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.update();
 let lastManualOrbit = 0, recTween = null, recProgrammatic = false, userOrbitActive = false;
-let sproutView = null, flyCam = null;
+let sproutView = null, flyCam = null, explore = null;
 function markUserOrbit() {
   // only OrbitControls 'start' (two-finger / right-drag / wheel) is a genuine user orbit.
   // 'end' also fires on a lone pointercancel (viewport resize, iframe load) — ignore those.
@@ -156,11 +157,14 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   window.__garden = garden;
   // Sprout Garden: needs, levels, seed drops, shop and cross-breeding (ui/garden-game.js)
   game = createGardenGame({ garden, voice, getWeather: getWeatherForSprouts, isNight: () => (lighting.state.sunUp ?? 1) < 0.35, notify,
-    onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
+    onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, onExplore: (sp) => { if (explore) explore.open(sp); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
     onChange: () => renderSproutUI(), onLevelUp: (sp, lvl) => { if (lvl >= 2) unlockIsland(Math.min(3, lvl), sp); } });
   // a Sprout that already reached level 2 before islands could grow unlocks Level 2 too (quietly; the menu shows it)
   if (maxSproutLevel() >= 2 && envUnlocked() < Math.min(3, maxSproutLevel())) unlockIsland(Math.min(3, maxSproutLevel()), null, true);
   renderLevelSeg();
+  // Explore mode: a Sprout leaves the island to forage in the Lowlands (own renderer; the island loop pauses meanwhile)
+  explore = createExplore({ game, garden, notify, onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); }, onEnd: () => { last = performance.now(); } });
+  window.__explore = explore;
   window.__game = game; renderSproutUI();
   window.__fiBooted = true; const fatal = document.getElementById('fiFatal'); if (fatal) fatal.remove();
   const restoreP = TEST ? Promise.resolve() : garden.restore().catch(e => console.error('sprout restore failed', e));
@@ -1272,6 +1276,7 @@ function render() { if (flyCam && flyCam.active()) { lighting.render(); return; 
 function hudText() { window.__fpsChip && window.__fpsChip.update(); hud.textContent = `fps ${stats.fps.toFixed(0)} · physics ${stats.simMs.toFixed(1)} ms · ${lighting.getQuality()}\nspin ${islandBody ? islandBody.angularVelocity.y.toFixed(2) : 0} rad/s · shake ${agitation.toFixed(1)}\npetals loose ${stats.detached} (spawned ${stats.spawned})\nwater ${waterMode}: ${fluidSim.liveCount} particles · fluid ${fluidMs.toFixed(1)} ms · cloud hits ${stats.waterHits}\ngfx ${(() => { const r = gfx.report(); return `${r.tier} tier · ${r.textures} textures ~${r.gpuMB} MB · scale ${r.scale} · pr ${r.pixelRatio}`; })()}${garden && garden.list.length ? `\nSprouts ${garden.list.length}: ${garden.list.map(s => s.name + ' ' + (s.creature && s.ready ? s.creature.getState().task : '…')).join(', ')} · ${(stats.creatureMs || 0).toFixed(2)} ms` : ''}`; }
 const loopErr = { n: 0, last: 0 };
 function loop() { const now = performance.now(); const dt = Math.max(0, (now - last) / 1000); last = now;
+  if (explore && explore.active()) return;   // the Lowlands are on screen
   // one bad frame must not freeze the island or flood the console: log it, skip the frame, keep going;
   // a burst of failures (> 30 in 5 s) drops to light quality once, which removes the heaviest effects
   try { tickClock(dt); step(dt); gfx.frame(dt, stats.fps); if (pondWater && pondWater.material.map) { pondT += dt; pondWater.material.map.offset.set(Math.sin(pondT * 0.21) * 0.03, pondT * 0.012); } if (sproutView) sproutView.update(dt); if (flyCam) flyCam.update(dt); render(); }

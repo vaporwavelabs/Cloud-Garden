@@ -41,7 +41,7 @@ function newStats(seed, vita, hybrid = false) {
 }
 export const maxHealth = (st) => Math.min(120, 100 + 5 * (st.level - 1));
 
-export function createGardenGame({ garden, voice = null, getWeather = () => ({}), isNight = () => false, notify = () => {}, onViewSprout = () => {}, openPlantMenu = () => {}, onChange = () => {}, onLevelUp = () => {} }) {
+export function createGardenGame({ garden, voice = null, getWeather = () => ({}), isNight = () => false, notify = () => {}, onViewSprout = () => {}, openPlantMenu = () => {}, onExplore = () => {}, onChange = () => {}, onLevelUp = () => {} }) {
   let S = load();
   function load() {
     try { const v = JSON.parse(localStorage.getItem('sg.game') || 'null'); if (v && v.v === 1 && typeof v.dew === 'number') return { ...START(), ...v, stats: v.stats || {}, cross: Array.isArray(v.cross) ? v.cross : [] }; } catch (e) {}
@@ -310,7 +310,7 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
           <div class="sg-bars">${bar('EXP', st.exp, expNeed(st.level), 'exp')}${bar('Health', st.health, maxHealth(st), 'health')}${bar('Hunger', st.hunger, 100, 'hunger')}${bar('Thirst', st.thirst, 100, 'thirst')}${bar('Energy', st.energy, 100, 'energy')}${bar('Happy', st.happy, 100, 'happy')}</div>
           <div class="sg-acts"><button data-a="feed:leaf" ${S.food.leaf > 0 ? '' : 'disabled'}>🥬 Leaf Mash ×${S.food.leaf}</button><button data-a="feed:nectar" ${S.food.nectar > 0 ? '' : 'disabled'}>🍯 Nectar ×${S.food.nectar}</button>
           <button data-a="water" ${cooling(sp, 'water', 20) ? 'disabled' : ''}>💧 Water${cooling(sp, 'water', 20) ? ' ' + cooling(sp, 'water', 20) + 's' : ''}</button><button data-a="pet" ${cooling(sp, 'pet', 15) ? 'disabled' : ''}>❤️ Pet${cooling(sp, 'pet', 15) ? ' ' + cooling(sp, 'pet', 15) + 's' : ''}</button>
-          ${S.food.tonic > 0 ? `<button data-a="tonic">🧪 Tonic ×${S.food.tonic}</button>` : ''}<button data-a="view">👀 View</button><button data-a="release">Release</button></div>
+          ${S.food.tonic > 0 ? `<button data-a="tonic">🧪 Tonic ×${S.food.tonic}</button>` : ''}<button data-a="explore">🧭 Explore</button><button data-a="view">👀 View</button><button data-a="release">Release</button></div>
           <div class="sg-tal">Talents: ${st.talents.map(esc).join(' · ')} · seeds dropped ${st.seedsMade} · fish ${st.fish}${doing ? ` · <b>${doing}</b>` : ''}${st.parents ? ` · parents ${st.parents.map(esc).join(' × ')}` : ''}<br>Loves ${E.likes}.</div></div>`;
       }
       if (garden.list.length && garden.list.length < garden.max) h += `<button class="sg-btn pri" data-a="plantmenu" style="width:100%">🌱 Plant another Sprout (${garden.list.length}/${garden.max})</button>`;
@@ -345,6 +345,7 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
     else if (a === 'pet' && sp) act.pet(sp);
     else if (a === 'tonic' && sp) act.tonic(sp);
     else if (a === 'view' && sp) { setOpen(false); onViewSprout(sp); }
+    else if (a === 'explore' && sp) { setOpen(false); onExplore(sp); }
     else if (a === 'release' && sp) { if (b.dataset.sure) garden.remove(sp.id); else { b.dataset.sure = '1'; b.textContent = 'Tap again to release'; } }
     else if (a === 'plantmenu') { setOpen(false); openPlantMenu(); }
     else if (a.startsWith('plantx:')) { plantCross(a.slice(7)); }

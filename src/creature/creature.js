@@ -288,6 +288,8 @@ function disposeTree(obj, keep = null) {
 
 // ================================================================== shared assets (one GLB load, refcounted) + walkmap cache
 const ASSETS = new Map();     // url -> { promise, gltf, refs, shared: Set<geometry|texture|material> }
+/** The animation clips of an already loaded creature model (for copies shown elsewhere, e.g. the Lowlands). */
+export function loadedCreatureClips() { for (const a of ASSETS.values()) if (a.gltf && a.gltf.animations && a.gltf.animations.length) return a.gltf.animations; return []; }
 function acquireAsset(url, loader) {
   let a = ASSETS.get(url);
   if (!a) {
