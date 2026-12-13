@@ -26,6 +26,19 @@
   var SLOW_KBPS = 220;               // below this the light island is picked
   var STALL_MS = 20000;
 
+  // No copy / look up / translate bubble during the game: a long press anywhere (clouds, the island, a card) must not select
+  // text or open the phone's callout. Text boxes (the Sprout's name, profile name) still work normally.
+  (function noCopy() {
+    var css = document.createElement('style');
+    css.textContent = 'html,body,canvas,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}' +
+      'input,textarea,[contenteditable],input *,textarea *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}';
+    (document.head || document.documentElement).appendChild(css);
+    var typing = function (e) { var t = e.target; return !!(t && t.closest && t.closest('input,textarea,[contenteditable]')); };
+    ['contextmenu', 'selectstart', 'copy', 'cut', 'dragstart'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) { if (!typing(e)) e.preventDefault(); }, { capture: true });
+    });
+  })();
+
   var Q = new URLSearchParams(location.search);
   var B = window.__boot = { version: VERSION, early: [] };
   var CACHE = 'cloud-garden-' + VERSION;

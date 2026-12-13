@@ -181,7 +181,7 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = 'f3c10ac728';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = '271f53b7ae';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' }, 3: { full: './floating_island_l3.gltf', lite: './floating_island_l3_lite.gltf' } };
@@ -191,6 +191,19 @@
   var MODELS = MODELS_BY_LEVEL[1];
   var SLOW_KBPS = 220;               // below this the light island is picked
   var STALL_MS = 20000;
+
+  // No copy / look up / translate bubble during the game: a long press anywhere (clouds, the island, a card) must not select
+  // text or open the phone's callout. Text boxes (the Sprout's name, profile name) still work normally.
+  (function noCopy() {
+    var css = document.createElement('style');
+    css.textContent = 'html,body,canvas,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}' +
+      'input,textarea,[contenteditable],input *,textarea *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}';
+    (document.head || document.documentElement).appendChild(css);
+    var typing = function (e) { var t = e.target; return !!(t && t.closest && t.closest('input,textarea,[contenteditable]')); };
+    ['contextmenu', 'selectstart', 'copy', 'cut', 'dragstart'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) { if (!typing(e)) e.preventDefault(); }, { capture: true });
+    });
+  })();
 
   var Q = new URLSearchParams(location.search);
   var B = window.__boot = { version: VERSION, early: [] };
