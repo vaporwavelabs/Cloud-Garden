@@ -10,21 +10,45 @@
 //     a cloud carries it home, but the pack is lost.
 //
 // The Lowlands are drawn by their own renderer; the island's loop pauses while an expedition runs.
-// Health, energy, hunger, thirst and happiness are the Sprout's real care stats. Loot goes into the garden bag.
+// Health, energy, hunger, thirst and happiness are the Sprout's real care stats.
+//
+// v2 (teams): up to 3 Sprouts go together. Each has its own small bag (pouch -> satchel -> backpack -> explorer pack),
+// a personality that grows with what it does (curious, shy, adventurous, scared), and trust in each teammate.
+// They babble (never words), show emotions, call for help, heal each other with Dew Balm, carry loot for a full bag,
+// harvest geodes together and unleash combo talents (Thunder Frost and friends) that level up with use.
+// Each region has a friendly NPC with tips, a gift, trades and a side quest.
 import * as THREE from 'three';
-import { ELEMENTS, SHOP, maxHealth } from './garden-game.js';
+import { ELEMENTS, SHOP, maxHealth, itemIcon, itemName } from './garden-game.js';
+import { ensurePers, persLabel, persKnobs, grow, trustOf, addTrust, BAGS, BAG_ORDER, MEDS, bagSlots, bagUsed, bagRoom, bagAdd, bagCount, bagTake } from './personality.js';
 import { SEEDS, VITAS } from './sprouts.js';
 import { loadedCreatureClips } from '../creature/creature.js';
 
 // ---------------------------------------------------------------- regions
 export const REGIONS = {
   meadow: { name: 'Sunny Meadow', danger: 1, lv: 1, icon: '🌼', blurb: 'A winding stone path through flowers and boulders. Gloomlings lurk in the grass.',
+    npc: { id: 'mossback', name: 'Old Mossback', icon: '🐢', kind: 'tortoise', hello: 'Slow and steady, little sprouts. The meadow is kind, if you stay on the stones.',
+      tips: ['Gloomlings hide in tall grass. Walk on the path and you will see them first.', 'Two sprouts make a geode crack twice as fast.', 'A Dew Balm heals a friend. Share them, and trust grows.'],
+      gift: () => ({ k: 'food', id: 'leaf', n: 2 }), quest: { item: 'clover', name: 'Lucky Clover', icon: '🍀', need: 3, ask: 'My back is too stiff to bend. Could you find me 3 Lucky Clovers? They sparkle green.', thanks: 'Lucky me! Take these, with thanks.' } },
     elder: 'gloom', foes: ['gloom'], trees: 'round', pal: { grass: ['#7fbf3f', '#93cc48', '#6aa83a', '#a3d257'], path: '#dcc79d', rock: '#9d9b95', leaf: ['#5f9e2f', '#86ba35', '#b9c23a', '#6fae3b'], fog: '#cfe5c4', sky: ['#bfe3f5', '#e9f4df'], flower: ['#ff9ec7', '#ffffff', '#ffd24d', '#c9a7ff'] } },
   pinewood: { name: 'Pinewood', danger: 2, lv: 3, icon: '🌲', blurb: 'Dark pines and mossy rocks. Thornbacks charge at anything that moves.',
+    npc: { id: 'pipcap', name: 'Pipcap the Trader', icon: '🍄', kind: 'mushroom', hello: 'Psst! Pipcap trades fair. Mostly. What have you got?',
+      tips: ['Thornbacks charge in a straight line. Step aside, then strike.', 'A bigger bag means more loot home. I sell upgrades, cheap!', 'Scared sprouts get braver every trip they finish.'],
+      gift: () => ({ k: 'med', id: 'balm', n: 1 }), quest: { item: 'pinecone', name: 'Golden Pinecone', icon: '🌰', need: 4, ask: 'Golden Pinecones! 4 of them, and I will make it worth your while.', thanks: 'Shiny! A deal is a deal.' },
+      trades: [
+        { label: '2 🥬 → 1 🩹', can: (st) => bagCount(st, 'food', 'leaf') >= 2 && bagRoom(st, { k: 'med', id: 'balm' }) > 0, give: (st) => { bagTake(st, 'food', 'leaf', 2); bagAdd(st, { k: 'med', id: 'balm', n: 1 }); }, yes: 'Leaves for a balm. Pleasure!', no: 'You need 2 Leafy greens (and a free slot).' },
+        { label: '1 🌱 seed → 1 ✨ Vitamix', can: (st) => bagCount(st, 'seed') >= 1 && bagRoom(st, { k: 'vita', id: 'sun' }) > 0, give: (st) => { const s = st.bag.items.find((i) => i.k === 'seed'); bagTake(st, 'seed', s.id, 1); bagAdd(st, { k: 'vita', id: 'sun', n: 1 }); }, yes: 'A seed for sunshine. Done!', no: 'Bring me a wild seed first.' },
+        { label: '💧60 → bigger bag', can: (st) => bagCount(st, 'dew') >= 60 && BAG_ORDER.indexOf(st.bag.type) < BAG_ORDER.length - 1, give: (st) => { bagTake(st, 'dew', null, 60); st.bag.type = BAG_ORDER[BAG_ORDER.indexOf(st.bag.type) + 1]; }, yes: 'Stitched and ready. Roomy!', no: 'That costs 💧60 from your bag (or your bag is already the biggest).' },
+      ] },
     elder: 'thorn', foes: ['gloom', 'thorn'], trees: 'pine', pal: { grass: ['#5e9a3a', '#4f8a33', '#6ea242', '#58913a'], path: '#c9b28c', rock: '#8c8f88', leaf: ['#2f6b3f', '#3d7d48', '#2a5f3a'], fog: '#b7ccb9', sky: ['#a9c9cf', '#dbe8d8'], flower: ['#ffffff', '#c9a7ff', '#ffe08a'] } },
   river: { name: 'Riverbank', danger: 3, lv: 5, icon: '🏞️', blurb: 'A cold river cuts the path. Mire wisps drift over the water, fast and sneaky.',
+    npc: { id: 'ferrio', name: 'Ferrio the Frog', icon: '🐸', kind: 'frog', hello: 'Ribbit! Mind the water, it is colder than it looks.',
+      tips: ['Mire wisps are fast but fragile. Freeze them first.', 'Crossing the river drains energy. Rest at the Lift if you are tired.', 'Curious sprouts wander off to forage. Call them if they go too far.'],
+      gift: () => ({ k: 'food', id: 'tonic', n: 1 }), quest: { item: 'pearl', name: 'River Pearl', icon: '🦪', need: 3, ask: 'I dropped my 3 River Pearls along the bank. Would you find them?', thanks: 'My pearls! You are true friends of the river.' } },
     elder: 'wisp', foes: ['wisp', 'gloom', 'thorn'], trees: 'mix', water: true, pal: { grass: ['#86c24a', '#9bd35a', '#79b544', '#a8d86a'], path: '#e0c890', rock: '#a29e95', leaf: ['#4f8f3a', '#7fb03a', '#2f6b3f', '#c9b33a'], fog: '#d0e5e4', sky: ['#b5e0f0', '#e4f2e6'], flower: ['#ffd24d', '#ffffff', '#a9c8ff'] } },
   frost: { name: 'Frostpeak', danger: 4, lv: 7, icon: '🏔️', blurb: 'Snow, wind and Frost brutes. Cold drains energy fast, but the best loot hides here.',
+    npc: { id: 'hoo', name: 'Elder Hoo', icon: '🦉', kind: 'owl', hello: 'Hoo. Few sprouts climb this high. Stay close to each other.',
+      tips: ['Cold drains energy. Fire and light talents warm the team.', 'Frost brutes hit hard. Thunder Frost freezes them in place.', 'Trust is warmth. Sprouts who trust each other heal faster.'],
+      gift: () => ({ k: 'vita', id: 'moon', n: 1 }), quest: { item: 'shard', name: 'Ice Shard', icon: '🧊', need: 4, ask: 'Bring me 4 Ice Shards for my lantern, and I will share what I know.', thanks: 'Hoo-hoo! The lantern glows again. Take this.' } },
     elder: 'brute', foes: ['brute', 'wisp'], trees: 'snowpine', cold: true, pal: { grass: ['#e9eff6', '#dce5ef', '#cfdbe7', '#f4f7fb'], path: '#b9c4cf', rock: '#8e98a3', leaf: ['#2c5a48', '#335f4c'], fog: '#e3ecf5', sky: ['#c9d9ea', '#eef3f8'], flower: ['#a9d8ff', '#ffffff'] } },
 };
 const FOES = {
@@ -41,6 +65,7 @@ function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>>
 function hash2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 function vnoise(x, z) { const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi, u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
   const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+
 
 // ---------------------------------------------------------------- styles + DOM
 const CSS = `
@@ -128,55 +153,146 @@ const MAP_SVG = `<svg viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg"><
 const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72, 24] };   // % of the map
 const LIFT = { x: pathX(0), z: 0 };
 
+
+const CSS2 = `
+#exp .exp-team{display:flex;gap:5px;padding:5px;pointer-events:auto;flex-wrap:nowrap;flex:1;min-width:0;max-width:560px}
+#exp .exp-mem{flex:1;min-width:0;padding:5px 8px;border-radius:14px;background:rgba(255,255,255,.55);cursor:pointer;border:2px solid transparent}
+#exp .exp-mem.lead{border-color:#8fe14b;background:#fff}
+#exp .exp-mem.out{opacity:.5;filter:grayscale(.7)}
+#exp .exp-mem .nm{font-weight:900;font-size:12px;display:flex;flex-direction:column;gap:1px;white-space:nowrap}
+#exp .exp-mem .nm span{overflow:hidden;text-overflow:ellipsis}
+#exp .exp-mem .nm span+span{font-size:11px;color:#625a7a}
+#exp .exp-bar.thin{height:5px;margin-top:3px}
+#exp .exp-bubs{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#exp .exp-bub{position:absolute;left:0;top:0;white-space:nowrap;background:#fff;border-radius:16px;padding:4px 10px;font-weight:900;font-size:13px;color:#5a4a7a;box-shadow:0 4px 12px rgba(50,40,80,.25);opacity:0;transition:opacity .25s;will-change:transform}
+#exp .exp-bub i{font-style:normal;font-size:16px}
+#exp .exp-bub:after{content:'';position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:#fff}
+#exp .exp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#exp .exp-chip{font:inherit;font-weight:900;font-size:13px;border:2px solid #ddd5ee;background:#fff;border-radius:999px;padding:7px 12px;min-height:38px;cursor:pointer;color:#3b3355}
+#exp .exp-chip.on{border-color:#4fc493;background:#e8fbf2}
+#exp .exp-chip:disabled{opacity:.45}
+#exp .exp-chip small{font-weight:800;color:#7a7192}
+#exp .exp-combo{display:none;font:inherit;font-weight:900;border:0;border-radius:999px;padding:9px 14px;cursor:pointer;color:#fff;background:linear-gradient(135deg,#60a5fa,#f472b6);box-shadow:0 6px 18px rgba(120,80,200,.35);text-align:center;line-height:1.1}
+#exp .exp-combo.on{display:block;animation:expglow 1.4s ease-in-out infinite}
+#exp .exp-combo b{display:block;font-size:14px}#exp .exp-combo small{display:block;font-size:10.5px;opacity:.9}
+@keyframes expglow{50%{box-shadow:0 0 0 6px rgba(244,114,182,.25),0 6px 18px rgba(120,80,200,.35)}}
+#exp .exp-talk{display:none;font:inherit;font-weight:900;font-size:14px;border:0;border-radius:999px;padding:10px 16px;cursor:pointer;background:#fff;color:#3b3355;box-shadow:0 6px 16px rgba(50,40,80,.25)}
+#exp .exp-talk.on{display:block}
+#exp .exp-mute{position:absolute;right:calc(10px + env(safe-area-inset-right));top:calc(120px + env(safe-area-inset-top));pointer-events:auto;border:0;border-radius:50%;width:38px;height:38px;background:rgba(255,255,255,.85);font-size:17px;cursor:pointer}
+#exp .exp-npc{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(520px,calc(100vw - 20px));padding:12px 14px;box-sizing:border-box;display:none;z-index:6;max-height:62vh;overflow:auto}
+#exp .exp-npc.on{display:block}
+#exp .exp-npch{display:flex;gap:10px;align-items:center}
+#exp .exp-npch .ic{font-size:38px}
+#exp .exp-npch h3{margin:0;font-size:18px}
+#exp .exp-npch .bab{font-weight:800;font-style:italic;color:#8a7fa6;font-size:13px}
+#exp .exp-npch .x{margin-left:auto;border:0;background:#ece8f4;border-radius:50%;width:36px;height:36px;font-size:16px;cursor:pointer}
+#exp .exp-npc .tr{font-weight:800;color:#4b4366;margin:8px 0;font-size:14px}
+#exp .exp-nrow{display:flex;flex-wrap:wrap;gap:6px}
+#exp .exp-nrow .exp-btn{font-size:13px;padding:9px 13px;min-height:40px}
+#exp .exp-qprog{font-weight:900;padding:9px 12px;background:#fff6d8;border-radius:999px;font-size:13px}
+#exp .exp-feed span.combo{background:linear-gradient(90deg,#dbeafe,#fce7f3)}
+#exp .exp-feed span.help{background:#ffe4e6}
+#exp .exp-feed span.grow{background:#dcfce7}
+#exp .exp-res{list-style:none;padding:0;margin:10px 0;text-align:left;display:block!important}
+#exp .exp-end .exp-res li{display:block;border-radius:14px;margin:6px 0}
+#exp .exp-dir,#exp .exp-quit{top:calc(96px + env(safe-area-inset-top))}
+#exp .exp-feed{top:calc(136px + env(safe-area-inset-top))}
+#exp .exp-mute{top:calc(140px + env(safe-area-inset-top))}
+@media (max-width:600px){#exp .exp-feed span{font-size:11.5px}#exp .exp-pack{padding:6px 9px}}
+`;
+
 export function createExplore({ game, garden, notify = () => {}, onStart = () => {}, onEnd = () => {} }) {
-  const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+  const st0 = document.createElement('style'); st0.textContent = CSS + CSS2; document.head.appendChild(st0);
   const ui = document.createElement('div'); ui.id = 'exp';
   ui.innerHTML = `<canvas class="exp-gl"></canvas>
     <div class="exp-map"><h2>The Lowlands</h2><div class="sub"></div><div class="exp-stage">${MAP_SVG}</div><div class="exp-info exp-glass"></div></div>
     <div class="exp-hud">
-      <div class="exp-top"><div class="exp-stat exp-glass"><div class="nm"><span class="exp-nm"></span><span class="exp-hp"></span></div><div class="exp-bar"><i class="hpb" style="background:#34d399"></i></div><div class="exp-bar"><i class="enb" style="background:#a78bfa"></i></div></div>
-        <div class="exp-pack exp-glass">🎒 <span class="exp-pk">0</span><small>pack</small></div></div>
-      <div class="exp-dir"></div><div class="exp-feed"></div><button class="exp-quit" type="button">Return to map</button>
+      <div class="exp-top"><div class="exp-team exp-glass"></div><div class="exp-pack exp-glass">🎒 <span class="exp-pk">0</span><small>items</small></div></div>
+      <div class="exp-dir"></div><div class="exp-feed"></div><button class="exp-quit" type="button">Return to map</button><div class="exp-bubs"></div>
       <div class="exp-stick"><div class="exp-knob"></div></div>
-      <div class="exp-acts"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button></div>
+      <div class="exp-acts"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-talk" type="button">💬 Talk</button><button class="exp-combo" type="button"><b></b><small></small></button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button></div>
+      <button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button>
       <div class="exp-toast"></div>
     </div>
+    <div class="exp-npc exp-glass"></div>
     <div class="exp-end exp-glass"></div>`;
   document.body.appendChild(ui);
   const $ = (s) => ui.querySelector(s);
-  const canvas = $('canvas.exp-gl'), mapEl = $('.exp-map'), info = $('.exp-info'), endEl = $('.exp-end'), stick = $('.exp-stick'), knob = $('.exp-knob'), atkBtn = $('.exp-atk'), homeBtn = $('.exp-home');
+  const canvas = $('canvas.exp-gl'), mapEl = $('.exp-map'), info = $('.exp-info'), endEl = $('.exp-end'), stick = $('.exp-stick'), knob = $('.exp-knob'), atkBtn = $('.exp-atk'), homeBtn = $('.exp-home'),
+    comboBtn = $('.exp-combo'), talkBtn = $('.exp-talk'), npcEl = $('.exp-npc'), teamEl = $('.exp-team'), bubsEl = $('.exp-bubs');
   const esc = (s) => String(s == null ? '' : s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]);
-  // pins
   const stage = $('.exp-stage');
   for (const k in REGIONS) { const r = REGIONS[k], b = document.createElement('button'); b.className = 'exp-pin'; b.dataset.r = k; b.type = 'button';
     b.style.left = PINS[k][0] + '%'; b.style.top = PINS[k][1] + '%'; b.innerHTML = `<b>${esc(r.name)}</b><i><span>${r.icon}</span></i>`; stage.appendChild(b); }
 
-  let renderer = null, scene = null, camera = null, raf = 0, E = null, sp = null, region = 'meadow', active = false, clips = [];
+  let renderer = null, scene = null, camera = null, raf = 0, E = null, region = 'meadow', active = false, clips = [], leadSp = null, crew = [];
   const keys = new Set(), joy = { x: 0, y: 0, id: null };
+  const S = () => game.state();
 
-  // ---------------------------------------------------------------- open / map
+  // ---------------------------------------------------------------- babble: cute syllables, never words
+  let AC = null, muted = (() => { try { return localStorage.getItem('cg.babble') === '0'; } catch (e) { return false; } })();
+  $('.exp-mute').textContent = muted ? '🔇' : '🔊';
+  $('.exp-mute').addEventListener('click', () => { muted = !muted; try { localStorage.setItem('cg.babble', muted ? '0' : '1'); } catch (e) {} $('.exp-mute').textContent = muted ? '🔇' : '🔊'; });
+  function ac() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } } if (AC && AC.state === 'suspended') AC.resume().catch(() => {}); return AC; }
+  const SYL = { happy: ['ba', 'bu', 'pi', 'mi', 'doo', 'yay'], call: ['pii', 'eep', 'PII', 'pi'], sad: ['mee', 'wuu', 'nn', 'mu'], curious: ['ooh', 'bi', 'ba?', 'mm?'], funny: ['pfft', 'brrr', 'boing', 'blep'],
+    shy: ['mi..', 'hm', 'um', 'pi..'], scared: ['eep', 'yip', 'ii', 'wah'], love: ['mwa', 'aww', 'doo', 'nya'], cheer: ['YAY', 'ba-DA', 'woo', 'BOO-ya'], tell: ['bobo', 'ba', 'du', 'mimi', 'ta'] };
+  const PITCH = { moss: 255, ember: 318, glow: 272, pearl: 352, frost: 228 }, VMUL = { sun: 1.12, moon: 0.88, thunder: 0.97, rainbow: 1.04 }, PMUL = { shy: 1.12, scared: 1.08, adventurous: 0.92, curious: 1.0 };
+  let lastSound = 0;
+  function babble(m, mood = 'happy') {
+    const sy = SYL[mood] || SYL.happy, n = 2 + ((Math.random() * 2.5) | 0), parts = []; for (let i = 0; i < n; i++) parts.push(sy[(Math.random() * sy.length) | 0]);
+    const text = parts.join('-') + (mood === 'curious' ? '?' : mood === 'sad' || mood === 'shy' ? '…' : '!');
+    const c = !muted && ac(); const now = performance.now(); if (!c || now - lastSound < 160) return text; lastSound = now;
+    const fam = m.st.pers ? m.st.pers.fam : 'curious', f0 = (PITCH[m.sp.seed] || 280) * (VMUL[m.sp.vita] || 1) * (PMUL[fam] || 1) * 1.6, vol = (fam === 'shy' ? 0.6 : fam === 'adventurous' ? 1 : 0.8) * 0.16;
+    let t = c.currentTime + 0.01;
+    for (let i = 0; i < n; i++) { const dur = mood === 'call' ? 0.16 : mood === 'funny' ? 0.2 : 0.1 + Math.random() * 0.05;
+      const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), bp = c.createBiquadFilter(); o.type = 'triangle'; o2.type = 'sine';
+      let a = f0 * (0.9 + Math.random() * 0.25), b = a;
+      if (mood === 'happy' || mood === 'cheer' || mood === 'love') b = a * 1.35; else if (mood === 'sad' || mood === 'shy') b = a * 0.75; else if (mood === 'curious') b = i === n - 1 ? a * 1.6 : a * 1.1; else if (mood === 'call') { a *= 1.3; b = a * 1.25; } else if (mood === 'funny') { a *= i % 2 ? 0.45 : 1.2; b = a * (i % 2 ? 2.2 : 0.5); }
+      o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(Math.max(60, b), t + dur); o2.frequency.setValueAtTime(a * 2, t); o2.frequency.exponentialRampToValueAtTime(Math.max(60, b * 2), t + dur);
+      bp.type = 'bandpass'; bp.frequency.value = 900 + Math.random() * 1500; bp.Q.value = 1.2;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      if (mood === 'scared') { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = 22; lg.gain.value = vol * 0.6; l.connect(lg); lg.connect(g.gain); l.start(t); l.stop(t + dur); }
+      o.connect(bp); o2.connect(bp); bp.connect(g); g.connect(c.destination); o.start(t); o2.start(t); o.stop(t + dur + 0.02); o2.stop(t + dur + 0.02);
+      t += dur * (mood === 'call' ? 1.05 : 0.85); }
+    return text;
+  }
+  // a Sprout "says" something: babble bubble + emotion over its head, and a line for the player in the feed
+  function say(m, mood, emoji, line, opts = {}) {
+    if (!m || m.out) return; const txt = babble(m, mood); m.emo = emoji; m.emoT = 3;
+    let b = m.bub; if (!b) { b = m.bub = document.createElement('div'); b.className = 'exp-bub'; bubsEl.appendChild(b); }
+    b.innerHTML = `<i>${emoji}</i> ${esc(txt)}`; b.style.opacity = '1'; m.bubT = opts.long ? 3 : 2.2;
+    if (line) feed(line, opts.cls);
+  }
+
+  // ---------------------------------------------------------------- open / map / team
   function canGo(s) { const stt = game.statsOf(s); if (!stt) return 'Still growing.';
     if (stt.health < maxHealth(stt) * 0.3) return `${s.name} is too hurt to explore. Let it rest and eat first.`;
     if (stt.energy < 20) return `${s.name} is too tired. Let it nap first.`;
     return ''; }
   function open(s) {
-    if (active) return false; sp = s || garden.list.find((x) => x.ready); if (!sp || !sp.ready) { notify('Plant a Sprout first.', 'Explorers need a grown Sprout.'); return false; }
-    active = true; document.body.classList.add('exp-on'); ui.classList.remove('play'); mapEl.style.display = 'block'; endEl.classList.remove('on'); canvas.style.display = 'none';
-    $('.exp-map .sub').textContent = `${sp.name} is ready to leave the cloud island. Where to?`;
+    if (active) return false; leadSp = s || garden.list.find((x) => x.ready); if (!leadSp || !leadSp.ready) { notify('Plant a Sprout first.', 'Explorers need a grown Sprout.'); return false; }
+    active = true; document.body.classList.add('exp-on'); ui.classList.remove('play'); mapEl.style.display = 'block'; endEl.classList.remove('on'); npcEl.classList.remove('on'); canvas.style.display = 'none';
+    crew = [leadSp, ...garden.list.filter((x) => x !== leadSp && x.ready && !canGo(x))].slice(0, 3);
     selectRegion(region); onStart(); return true;
   }
   function selectRegion(k) {
-    region = k; const r = REGIONS[k], stt = game.statsOf(sp), why = canGo(sp);
+    region = k; const r = REGIONS[k], why = canGo(leadSp);
     stage.querySelectorAll('.exp-pin').forEach((b) => b.classList.toggle('sel', b.dataset.r === k));
-    const low = stt && stt.level < r.lv;
+    const lv = Math.max(...crew.map((x) => game.statsOf(x).level));
+    const chips = garden.list.filter((x) => x.ready).map((x) => { const on = crew.includes(x), bad = canGo(x), P = persLabel(game.statsOf(x));
+      return `<button class="exp-chip${on ? ' on' : ''}" data-k="${esc(x.key)}" ${bad && !on ? 'disabled title="' + esc(bad) + '"' : ''}>${on ? '✓ ' : ''}${esc(x.name)} <small>${P.emoji}${x === leadSp ? ' · leader' : ''}</small></button>`; }).join('');
+    $('.exp-map .sub').textContent = crew.length > 1 ? `${crew.map((x) => x.name).join(', ')} are going together.` : `${leadSp.name} is ready to leave the cloud island. Where to?`;
     info.innerHTML = `<h3>${r.icon} ${esc(r.name)} <span class="exp-stars">${'★'.repeat(r.danger)}${'☆'.repeat(4 - r.danger)}</span></h3><p>${esc(r.blurb)}</p>
-      <p>Foes: ${r.foes.map((f) => FOES[f].name).join(', ')} · Loot ×${(1 + (r.danger - 1) * 0.6).toFixed(1)} · suggested level ${r.lv}+</p>
-      ${why ? `<p class="exp-warn">${esc(why)}</p>` : low ? `<p class="exp-warn">${esc(sp.name)} is level ${stt.level}. This will be tough!</p>` : ''}
-      <div class="row"><button class="exp-btn" data-a="close">Stay home</button><button class="exp-btn go" data-a="go" ${why ? 'disabled' : ''}>🍃 Glide down</button></div>`;
+      <p>Foes: ${r.foes.map((f) => FOES[f].name).join(', ')} · ${r.npc.icon} ${esc(r.npc.name)} lives here · suggested level ${r.lv}+</p>
+      <div class="exp-chips">${chips}</div>
+      ${why ? `<p class="exp-warn">${esc(why)}</p>` : lv < r.lv ? `<p class="exp-warn">Your team is level ${lv}. This will be tough!</p>` : ''}
+      <div class="row"><button class="exp-btn" data-a="close">Stay home</button><button class="exp-btn go" data-a="go" ${why ? 'disabled' : ''}>🍃 Glide down${crew.length > 1 ? ' together' : ''}</button></div>`;
   }
   stage.addEventListener('click', (e) => { const b = e.target.closest('.exp-pin'); if (b) selectRegion(b.dataset.r); });
-  info.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (b.dataset.a === 'close') close(); else if (b.dataset.a === 'go') start(region); });
-  function close() { stopLoop(); active = false; document.body.classList.remove('exp-on'); ui.classList.remove('play'); disposeScene(); onEnd(); }
+  info.addEventListener('click', (e) => { const b = e.target.closest('[data-a],[data-k]'); if (!b || b.disabled) return;
+    if (b.dataset.k) { const x = garden.list.find((y) => y.key === b.dataset.k); if (!x) return; if (crew.includes(x)) { if (crew.length > 1) { crew = crew.filter((y) => y !== x); if (x === leadSp) leadSp = crew[0]; } } else if (crew.length < 3) crew.push(x); else notify('Up to 3 Sprouts can go together.'); selectRegion(region); return; }
+    if (b.dataset.a === 'close') close(); else if (b.dataset.a === 'go') { ac(); start(region); } });
+  function close() { stopLoop(); active = false; document.body.classList.remove('exp-on'); ui.classList.remove('play'); npcEl.classList.remove('on'); bubsEl.innerHTML = ''; disposeScene(); onEnd(); }
 
   // ---------------------------------------------------------------- the world
   function ensureRenderer() {
@@ -187,7 +303,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     addEventListener('resize', size);
   }
   function size() { if (!renderer) return; const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6)); renderer.setSize(w, h, false); if (camera) { camera.aspect = w / h; camera.fov = w < h ? 58 : 45; camera.updateProjectionMatrix(); } }
-  function disposeScene() { if (!scene) return; if (E && E.sp) { E.sp.mixer.stopAllAction(); if (E.sp.model.parent) E.sp.model.parent.remove(E.sp.model); }   // the Sprout copy shares materials with the real one: keep them
+  function disposeScene() { if (!scene) return; if (E && E.team) for (const m of E.team) { m.mixer.stopAllAction(); if (m.model.parent) m.model.parent.remove(m.model); }   // the Sprout copies share materials with the real ones: keep them
     scene.traverse((n) => { if (n.geometry) n.geometry.dispose(); const ms = n.material ? (Array.isArray(n.material) ? n.material : [n.material]) : []; for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); } }); scene = null; E = null; }
 
   function height(x, z) {
@@ -289,7 +405,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       beam.position.y = 15; const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.08, 8, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.15;
       const cloud = new THREE.Group(); for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#dfefff', emissiveIntensity: 0.25 })); b.position.set((i - 3) * 0.75, Math.sin(i) * 0.25, (i % 2) * 0.5); b.scale.setScalar(0.7 + (i % 3) * 0.25); cloud.add(b); }
       cloud.position.y = 9; lift.add(beam, ring, cloud); lift.userData = { ring, cloud }; lift.position.set(LIFT.x, height(LIFT.x, LIFT.z), LIFT.z); scene.add(lift); }
-    E = { R, P, rnd, colliders, mists, lift, sun, foes: [], loot: [], fx: [], pack: [], t: 0, kills: 0, chest: null, elder: null, pos: new THREE.Vector3(LIFT.x, 0, LIFT.z - 0.5), vel: new THREE.Vector3(), heading: Math.PI, atkCd: 0, hurtT: 0, phase: 'descend', dT: 0, near: false, done: false, cold: R.cold ? 1 : 0 };
+    E = { R, P, rnd, colliders, mists, lift, sun, team: [], lead: 0, geodes: [], foes: [], loot: [], fx: [], t: 0, kills: 0, chest: null, elder: null, phase: 'descend', dT: 0, near: false, done: false, cold: R.cold ? 1 : 0, comboCd: 0, help: null, npc: null };
     // foes and forage along the path: more and stronger the deeper you go
     const n = 7 + R.danger * 3;
     for (let i = 0; i < n; i++) { const t = (i + 0.6 + rnd() * 0.6) / (n + 0.8), z = -10 - t * (LEN - 24), x = pathX(z) + (rnd() - 0.5) * 10, type = R.foes[(rnd() * R.foes.length) | 0]; spawnFoe(type, x, z, 1 + t * 0.6 + (R.danger - 1) * 0.25); }
@@ -300,41 +416,10 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       box.position.y = 0.35; const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.375, 0.375, 1.1, 14, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: '#b07a45', roughness: 0.6 })); lid.rotation.z = Math.PI / 2; lid.position.y = 0.7;
       const band = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.12, 0.79), new THREE.MeshStandardMaterial({ color: '#ffd24d', metalness: 0.6, roughness: 0.3 })); band.position.y = 0.55;
       chest.add(box, lid, band); chest.traverse((m) => { m.castShadow = true; }); chest.position.set(x, height(x, z), z); chest.rotation.y = 0.3; scene.add(chest); E.chest = { obj: chest, lid, open: false, x, z }; colliders.push({ x, z, r: 0.7 }); }
-    makeSprout();
+    E.team = crew.map((sp, i) => makeMember(sp, i)); makeNpc(); spawnGeodes(); spawnQuestItems();
   }
   function blocked(x, z, r = 0.4) { for (const c of E.colliders) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + r) ** 2) return true; return false; }
 
-  // ---------------------------------------------------------------- the Sprout (a copy of the real one, same colours)
-  function cloneSkinned(src) {
-    const map = new Map(), clone = src.clone(); const walk = (a, b) => { map.set(a, b); for (let i = 0; i < a.children.length; i++) walk(a.children[i], b.children[i]); }; walk(src, clone);
-    clone.traverse((n) => { if (!n.isSkinnedMesh) return; let s = null; for (const [a, b] of map) if (b === n) { s = a; break; }
-      n.skeleton = s.skeleton.clone(); n.bindMatrix.copy(s.bindMatrix); n.skeleton.bones = s.skeleton.bones.map((b) => map.get(b)); n.bind(n.skeleton, n.bindMatrix); });
-    return clone;
-  }
-  function makeSprout() {
-    const holder = new THREE.Group(); let model = null;
-    try { const live = sp.creature && sp.creature.root && sp.creature.root.getObjectByName('CreatureModel'); if (live) { model = cloneSkinned(live); model.position.set(0, 0, 0); model.rotation.set(0, 0, 0); } } catch (e) { model = null; }
-    if (!model) { model = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.4, 6, 12), new THREE.MeshStandardMaterial({ color: '#8fe14b' })); model.position.y = 0.5; }
-    model.scale.setScalar(1); model.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(model), h = Math.max(0.01, bb.max.y - bb.min.y);
-    const k = 1.15 / h; model.scale.setScalar(k); model.position.y = -bb.min.y * k;
-    model.traverse((n) => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; } });
-    holder.add(model);
-    // the leaf glider for the descent
-    const glider = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.32), new THREE.MeshStandardMaterial({ color: '#7cc84a', roughness: 0.6, side: THREE.DoubleSide }));
-    glider.scale.set(1.1, 0.7, 0.8); glider.position.y = 1.6; const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 5), new THREE.MeshStandardMaterial({ color: '#5a8f2a' })); stem.position.y = 1.0; holder.add(glider, stem);
-    // element ring for the talent burst
-    const E2 = ELEMENTS[sp.seed] || ELEMENTS.moss, ec = { Earth: '#7cc84a', Fire: '#ff7a3d', Light: '#ffe066', Bloom: '#ff9ec7', Ice: '#9fe3ff' }[E2.element] || '#ffffff';
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), new THREE.MeshBasicMaterial({ color: ec, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12; holder.add(ring);
-    scene.add(holder);
-    const mixer = new THREE.AnimationMixer(model), acts = {};
-    for (const c of clips) acts[c.name] = mixer.clipAction(c);
-    E.sp = { holder, model, mixer, acts, cur: null, glider, stem, ring, ec, ringT: 1 };
-    play('Idle');
-  }
-  function play(name, { once = false, ts = 1 } = {}) {
-    const s = E.sp; const a = s.acts[name]; if (!a) return; if (s.cur === name && !once) { a.timeScale = ts; return; }
-    const prev = s.cur && s.acts[s.cur]; a.reset(); a.timeScale = ts; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = once; a.play(); if (prev && prev !== a) prev.crossFadeTo(a, 0.18, false); s.cur = name; s.onceT = once ? a.getClip().duration / ts : 0;
-  }
 
   // ---------------------------------------------------------------- foes
   function spawnFoe(type, x, z, mult = 1, elder = false) {
@@ -354,33 +439,194 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     E.foes.push(f); return f;
   }
 
-  // ---------------------------------------------------------------- loot
+
+  // ---------------------------------------------------------------- the team: copies of the real Sprouts, same colours
+  function cloneSkinned(src) {
+    const map = new Map(), clone = src.clone(); const walk = (a, b) => { map.set(a, b); for (let i = 0; i < a.children.length; i++) walk(a.children[i], b.children[i]); }; walk(src, clone);
+    clone.traverse((n) => { if (!n.isSkinnedMesh) return; let s = null; for (const [a, b] of map) if (b === n) { s = a; break; }
+      n.skeleton = s.skeleton.clone(); n.bindMatrix.copy(s.bindMatrix); n.skeleton.bones = s.skeleton.bones.map((b) => map.get(b)); n.bind(n.skeleton, n.bindMatrix); });
+    return clone;
+  }
+  const ELCOL = { Earth: '#7cc84a', Fire: '#ff7a3d', Light: '#ffe066', Bloom: '#ff9ec7', Ice: '#9fe3ff' };
+  function makeMember(sp, idx) {
+    const st = game.statsOf(sp); ensurePers(st, sp.key);
+    const holder = new THREE.Group(); let model = null;
+    try { const live = sp.creature && sp.creature.root && sp.creature.root.getObjectByName('CreatureModel'); if (live) { model = cloneSkinned(live); model.position.set(0, 0, 0); model.rotation.set(0, 0, 0); } } catch (e) { model = null; }
+    if (!model) { model = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.4, 6, 12), new THREE.MeshStandardMaterial({ color: '#8fe14b' })); model.position.y = 0.5; }
+    model.scale.setScalar(1); model.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(model), h = Math.max(0.01, bb.max.y - bb.min.y);
+    const k = 1.15 / h; model.scale.setScalar(k); model.position.y = -bb.min.y * k; model.traverse((n) => { if (n.isMesh) { n.castShadow = true; n.frustumCulled = false; } });
+    holder.add(model);
+    const glider = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.32), new THREE.MeshStandardMaterial({ color: '#7cc84a', roughness: 0.6, side: THREE.DoubleSide }));
+    glider.scale.set(1.1, 0.7, 0.8); glider.position.y = 1.6; const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 5), new THREE.MeshStandardMaterial({ color: '#5a8f2a' })); stem.position.y = 1.0; holder.add(glider, stem);
+    const el = ELEMENTS[sp.seed] || ELEMENTS.moss, ec = ELCOL[el.element] || '#ffffff';
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), new THREE.MeshBasicMaterial({ color: ec, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12; holder.add(ring);
+    // a small coloured marker under the leader
+    const mark = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.55, 30), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })); mark.rotation.x = -Math.PI / 2; mark.position.y = 0.06; holder.add(mark);
+    scene.add(holder);
+    const mixer = new THREE.AnimationMixer(model), acts = {}; for (const c of clips) acts[c.name] = mixer.clipAction(c);
+    const off = [[0, 0], [-1.3, 1.0], [1.3, 1.0]][idx];
+    const m = { sp, st, key: sp.key, name: sp.name, el, idx, holder, model, mixer, acts, cur: null, onceT: 0, glider, stem, ring, ec, ringT: 1, mark,
+      pos: new THREE.Vector3(LIFT.x + off[0], 0, LIFT.z - 0.5 + off[1]), vel: new THREE.Vector3(), heading: Math.PI, hurtT: 0, atkCd: 0, out: false, emo: '', emoT: 0, bub: null, bubT: 0,
+      ai: { goal: null, foe: null, task: null, t: 0, heal: null }, chatT: 8 + Math.random() * 10, helpT: 0, knobs: persKnobs(st), dropT: Math.random() * 0.6 };
+    play(m, 'Idle'); return m;
+  }
+  function play(m, name, { once = false, ts = 1 } = {}) {
+    const a = m.acts[name]; if (!a) return; if (m.cur === name && !once) { a.timeScale = ts; return; }
+    const prev = m.cur && m.acts[m.cur]; a.reset(); a.timeScale = ts; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = once; a.play(); if (prev && prev !== a) prev.crossFadeTo(a, 0.18, false); m.cur = name; m.onceT = once ? a.getClip().duration / ts : 0;
+  }
+  const lead = () => E.team[E.lead];
+  const alive = () => E.team.filter((m) => !m.out);
+  const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+  // ---------------------------------------------------------------- loot (into each Sprout's own bag)
   function rollLoot(depth, rare = 0) {
     const R = E ? E.R : REGIONS[region], q = (1 + (R.danger - 1) * 0.6) * (0.7 + depth * 0.8), r = Math.random() + rare;
-    if (r > 1.35) return { kind: 'vita', id: Math.random() < 0.25 + R.danger * 0.08 ? 'rainbow' : ['sun', 'moon', 'thunder'][(Math.random() * 3) | 0] };
-    if (r > 1.15) return { kind: 'food', id: 'tonic' };
-    if (r > 0.92) return { kind: 'seed', id: Object.keys(SEEDS)[(Math.random() * Object.keys(SEEDS).length) | 0] };
-    if (r > 0.8) return { kind: 'vita', id: ['sun', 'moon', 'thunder', 'rainbow'][Math.min(3, (Math.random() * (2.4 + R.danger * 0.4)) | 0)] };
-    if (r > 0.62) return { kind: 'food', id: Math.random() < 0.35 * q ? 'nectar' : 'leaf' };
-    return { kind: 'dew', n: Math.round((4 + Math.random() * 7) * q) };
+    if (r > 1.5 && Math.random() < 0.3) return { k: 'bag', id: R.danger >= 3 ? 'backpack' : 'satchel', n: 1 };
+    if (r > 1.35) return { k: 'vita', id: Math.random() < 0.25 + R.danger * 0.08 ? 'rainbow' : ['sun', 'moon', 'thunder'][(Math.random() * 3) | 0], n: 1 };
+    if (r > 1.2) return { k: 'food', id: 'tonic', n: 1 };
+    if (r > 1.02) return { k: 'med', id: 'balm', n: 1 };
+    if (r > 0.9) return { k: 'seed', id: Object.keys(SEEDS)[(Math.random() * Object.keys(SEEDS).length) | 0], n: 1 };
+    if (r > 0.8) return { k: 'vita', id: ['sun', 'moon', 'thunder', 'rainbow'][Math.min(3, (Math.random() * (2.4 + R.danger * 0.4)) | 0)], n: 1 };
+    if (r > 0.62) return { k: 'food', id: Math.random() < 0.35 * q ? 'nectar' : 'leaf', n: 1 };
+    return { k: 'dew', id: null, n: Math.round((4 + Math.random() * 7) * q) };
   }
-  const LOOT_COL = { dew: '#7cd0ff', seed: '#8fe14b', vita: '#ffd24d', food: '#ff9ec7' };
-  function lootLabel(l) { return l.kind === 'dew' ? `💧 ${l.n} Dewdrops` : l.kind === 'seed' ? `🌱 ${SEEDS[l.id].name} seed` : l.kind === 'vita' ? `${l.id === 'rainbow' ? '🌈' : '✨'} ${VITAS[l.id].name}` : `${SHOP.food[l.id].icon} ${SHOP.food[l.id].name}`; }
+  const LOOT_COL = { dew: '#7cd0ff', seed: '#8fe14b', vita: '#ffd24d', food: '#ff9ec7', med: '#ff6b81', bag: '#c58b4a', quest: '#b8f2ff' };
+  const lootLabel = (l) => l.k === 'bag' ? `${BAGS[l.id].icon} ${BAGS[l.id].name}` : l.k === 'quest' ? `${l.icon} ${l.name}` : `${itemIcon(l)} ${l.k === 'dew' ? l.n + ' ' : ''}${itemName(l)}`;
   function spawnLoot(l, x, z, pop = false) {
-    const g = new THREE.Group(), c = LOOT_COL[l.kind];
-    const gem = new THREE.Mesh(l.kind === 'dew' ? new THREE.OctahedronGeometry(0.22, 0) : l.kind === 'seed' ? new THREE.SphereGeometry(0.18, 12, 8) : l.kind === 'vita' ? new THREE.BoxGeometry(0.28, 0.36, 0.12) : new THREE.DodecahedronGeometry(0.2, 0),
-      new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.1 }));
-    gem.position.y = 0.55; gem.castShadow = true; const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, 1.6, 10, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+    const g = new THREE.Group(), c = LOOT_COL[l.k] || '#ffffff';
+    const geo = l.k === 'dew' ? new THREE.OctahedronGeometry(0.22, 0) : l.k === 'seed' ? new THREE.SphereGeometry(0.18, 12, 8) : l.k === 'vita' ? new THREE.BoxGeometry(0.28, 0.36, 0.12) : l.k === 'med' ? new THREE.CapsuleGeometry(0.1, 0.22, 4, 8) : l.k === 'bag' ? new THREE.BoxGeometry(0.4, 0.34, 0.22) : l.k === 'quest' ? new THREE.IcosahedronGeometry(0.2, 0) : new THREE.DodecahedronGeometry(0.2, 0);
+    const gem = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.1 }));
+    gem.position.y = 0.55; gem.castShadow = true; const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, 1.6, 10, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: l.k === 'quest' ? 0.45 : 0.28, depthWrite: false, side: THREE.DoubleSide }));
     beam.position.y = 0.8; g.add(gem, beam); g.position.set(x, height(x, z), z); scene.add(g);
-    const it = { l, obj: g, gem, x, z, t: Math.random() * 6, pop: pop ? 0 : 1 }; if (pop) g.scale.setScalar(0.01); E.loot.push(it); return it;
+    const it = { l, obj: g, gem, x, z, t: Math.random() * 6, pop: pop ? 0 : 1, claim: null }; if (pop) g.scale.setScalar(0.01); E.loot.push(it); return it;
   }
+  // pick up into this Sprout's bag; a full bag calls a teammate to carry it
+  function pickUp(m, it) {
+    const l = it.l;
+    if (l.k === 'quest') { const Q = questState(); Q.have = Math.min(Q.need, Q.have + 1); gone(it); feed(`${l.icon} ${m.name} found a ${l.name} (${Q.have}/${Q.need})`); say(m, 'happy', '✨', null); if (Q.have >= Q.need) toast(`All ${Q.need}! Bring them to ${E.R.npc.name}`, 2000); return true; }
+    if (l.k === 'bag') { const cur = BAG_ORDER.indexOf(m.st.bag.type), nw = BAG_ORDER.indexOf(l.id); gone(it);
+      if (nw > cur) { m.st.bag.type = l.id; feed(`${BAGS[l.id].icon} ${m.name} found a ${BAGS[l.id].name}! (${BAGS[l.id].slots} slots)`); say(m, 'cheer', '🤩', null); }
+      else { const left = bagAdd(m.st, { k: 'dew', n: 25 }); feed(`${m.name} swapped a spare bag for 💧25${left ? ' (bag full, some lost)' : ''}`); } return true; }
+    const left = bagAdd(m.st, { ...l });
+    if (left === (l.n || 1)) { if (!it.full) { it.full = m; const helper = alive().filter((o) => o !== m && bagRoom(o.st, l) > 0).sort((a, b) => dist2(a.pos, it) - dist2(b.pos, it))[0];
+        if (helper) { say(m, 'call', '😣', `🎒 ${m.name}'s bag is full, so it calls ${helper.name} to carry the ${itemName(l)}`); helper.ai.task = { kind: 'carry', it }; it.claim = helper; }
+        else say(m, 'sad', '😣', `🎒 Everyone's bags are full. Leave it or upgrade a bag.`); } return false; }
+    if (left) { l.n = left; } else gone(it);
+    burst(it.x, m.pos.y + 0.7, it.z, LOOT_COL[l.k], 8, 1.5); feed(`${lootLabel({ ...l, n: (l.n || 1) - left })} → ${m.name}'s bag`); grow(m.st, 'curiosity', 0.6); updPack();
+    if (it.claim && it.claim === m && it.full && it.full !== m) { const o = it.full; say(m, 'happy', '💪', `🤝 ${m.name} carries it for ${o.name}`); trust(m, o, 3, 4); }
+    return true;
+  }
+  function gone(it) { scene.remove(it.obj); const i = E.loot.indexOf(it); if (i >= 0) E.loot.splice(i, 1); }
+  function updPack() { $('.exp-pk').textContent = E.team.reduce((a, m) => a + (m.out ? 0 : bagUsed(m.st)), 0); }
 
-  // ---------------------------------------------------------------- fx
+  // ---------------------------------------------------------------- trust + growth messages
+  function trust(a, b, n, back = n) { const msgs = addTrust(a.st, a.key, b.st, b.key, n, back); for (const [s, msg] of msgs) { const who = E.team.find((m) => m.st === s); if (who) grew(who, msg); } }
+  function grew(m, msg) { if (!msg) return; feed(`🌱 ${m.name} grew: ${msg}`, 'grow'); say(m, 'cheer', '✨', null); m.knobs = persKnobs(m.st); }
+  function courage(m, n) { grew(m, grow(m.st, 'courage', n)); }
+
+  // ---------------------------------------------------------------- combos: two elements together, stronger and levelling with use
+  const COMBOS = [['Ice', 'thunder', 'Thunder Frost', '⚡❄️', 'freeze'], ['Fire', 'Ice', 'Steam Burst', '♨️', 'push'], ['Fire', 'sun', 'Solar Blaze', '☀️🔥', 'burn'], ['Earth', 'Bloom', 'Thorn Bloom', '🌹', 'root'],
+    ['Light', 'moon', 'Moonbeam', '🌙', 'freeze'], ['Earth', 'thunder', 'Quake Bolt', '🌩️', 'push'], ['Bloom', 'rainbow', 'Prism Petal', '🌈', 'heal'], ['Ice', 'moon', 'Moon Frost', '🌙❄️', 'freeze'],
+    ['Light', 'Fire', 'Flare Star', '🌟', 'burn'], ['Earth', 'Ice', 'Glacier Root', '🧊', 'root'], ['Fire', 'thunder', 'Storm Fire', '⛈️', 'burn'], ['Light', 'sun', 'Sun Prism', '🔆', 'heal'], ['Bloom', 'sun', 'Sunflower Burst', '🌻', 'heal'], ['Earth', 'moon', 'Night Moss', '🍄', 'root']];
+  const tokens = (m) => [m.el.element, m.sp.vita];
+  function comboFor(a, b) {
+    const ta = tokens(a), tb = tokens(b);
+    for (const [x, y, name, icon, fx] of COMBOS) if ((ta.includes(x) && tb.includes(y)) || (ta.includes(y) && tb.includes(x))) return { name, icon, fx };
+    const n = [a.el.element, b.el.element].sort(); return n[0] === n[1] ? { name: `Twin ${n[0]} Burst`, icon: '💥', fx: 'push' } : { name: `${n[0]}-${n[1]} Burst`, icon: '💥', fx: 'push' };
+  }
+  function comboStat(name) { const s = S(); s.combos = s.combos || {}; return s.combos[name] || (s.combos[name] = { uses: 0, lvl: 1 }); }
+  function comboPartner() { const L = lead(); if (!L || L.out) return null; let best = null; for (const m of alive()) { if (m === L) continue; const d = dist2(m.pos, L.pos); if (d < 4.5 && (!best || d < best.d)) best = { m, d }; } return best && best.m; }
+  function doCombo() {
+    if (!E || E.phase !== 'play' || E.comboCd > 0) return; const L = lead(), P = comboPartner(); if (!P) return;
+    const C = comboFor(L, P), cs = comboStat(C.name); cs.uses++;
+    const lvl = cs.lvl, power = (L.el.power + P.el.power) * 1.7 * (1 + 0.3 * (lvl - 1)) * (1 + 0.1 * Math.min(10, trustOf(L.st, P.key) / 10)), rad = 4 + 0.3 * lvl;
+    E.comboCd = 6; L.atkCd = P.atkCd = 1; play(L, 'Cheer', { once: true, ts: 1.6 }); play(P, 'Cheer', { once: true, ts: 1.6 });
+    const cx = (L.pos.x + P.pos.x) / 2, cz = (L.pos.z + P.pos.z) / 2, cy = height(cx, cz);
+    // the burst: two element rings + bolts to every foe it hits
+    for (const m of [L, P]) m.ringT = 0;
+    E.blast = { x: cx, z: cz, t: 0, rad, col: L.ec, col2: P.ec };
+    let hits = 0;
+    for (const f of E.foes) { if (f.dead) continue; const d = Math.hypot(f.obj.position.x - cx, f.obj.position.z - cz); if (d > rad + f.r) continue; hits++;
+      f.hp -= power * (0.9 + Math.random() * 0.2); f.flash = 0.25; f.hb.visible = true; bolt(cx, cy + 1, cz, f.obj.position, C.fx === 'freeze' ? '#bff3ff' : L.ec);
+      if (C.fx === 'freeze' || C.fx === 'root') f.frozen = 2 + lvl * 0.3; if (C.fx === 'push') { const k = new THREE.Vector3(f.obj.position.x - cx, 0, f.obj.position.z - cz).normalize().multiplyScalar(2.2); f.obj.position.add(k); }
+      if (C.fx === 'burn') f.burn = 3; if (f.hp <= 0) killFoe(f, [L, P]); }
+    if (C.fx === 'heal') for (const m of alive()) { m.st.health = Math.min(maxHealth(m.st), m.st.health + 12 + lvl * 3); burst(m.pos.x, m.pos.y + 0.8, m.pos.z, '#9cff9c', 6, 1); }
+    burst(cx, cy + 0.8, cz, L.ec, 18, 4); burst(cx, cy + 0.8, cz, P.ec, 18, 4);
+    say(L, 'cheer', C.icon, `${C.icon} ${L.name} + ${P.name}: ${C.name}! (Lv ${lvl})${hits ? ` · hit ${hits}` : ''}`, { cls: 'combo' }); setTimeout(() => say(P, 'cheer', C.icon, null), 180);
+    trust(L, P, 2);
+    if (cs.uses >= 4 * cs.lvl) { cs.uses = 0; cs.lvl++; feed(`⬆️ ${C.name} reached level ${cs.lvl}!`, 'grow'); toast(`${C.icon} ${C.name} Lv ${cs.lvl}!`, 1600); }
+  }
+  function bolt(x, y, z, to, col) { const pts = [new THREE.Vector3(x, y, z)]; for (let i = 1; i < 6; i++) { const t = i / 6; pts.push(new THREE.Vector3(x + (to.x - x) * t + (Math.random() - 0.5) * 0.5, y + (to.y + 0.6 - y) * t + (Math.random() - 0.5) * 0.4, z + (to.z - z) * t + (Math.random() - 0.5) * 0.5)); } pts.push(new THREE.Vector3(to.x, to.y + 0.6, to.z));
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: col, transparent: true })); scene.add(l); E.fx.push({ m: l, v: new THREE.Vector3(), t: 0, life: 0.35, line: true }); }
+
+  // ---------------------------------------------------------------- NPC: info, gifts, side quests, trades
+  function questState() { const s = S(); s.quests = s.quests || {}; const q = E.R.npc.quest; return s.quests[E.R.npc.id] || (s.quests[E.R.npc.id] = { active: false, have: 0, need: q.need, done: 0 }); }
+  function makeNpc() {
+    const N = E.R.npc, z = -LEN * 0.34, side = pathX(z - 1) > pathX(z) ? -1 : 1, x = pathX(z) + side * 4.2, y = height(x, z), g = new THREE.Group();
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
+    if (N.kind === 'tortoise') { const shell = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M('#6f8f3a', { flatShading: true })); shell.position.y = 0.35; shell.scale.set(1, 0.75, 1.15);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.25, 16), M('#c9b27a')); body.position.y = 0.3; const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), M('#c9b27a')); head.position.set(0, 0.55, 1.05);
+      const moss = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), M('#4f8a33', { flatShading: true })); moss.position.set(0.2, 1.0, -0.1); moss.scale.y = 0.5; g.add(shell, body, head, moss); E.npcHead = head; }
+    else if (N.kind === 'mushroom') { const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 1.0, 12), M('#f3ead8')); stem.position.y = 0.5; const cap = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), M('#d8423a'));
+      cap.position.y = 0.95; cap.scale.y = 0.7; g.add(stem, cap); for (let i = 0; i < 6; i++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), M('#ffffff')); const a = i * 1.05; d.position.set(Math.cos(a) * 0.45, 1.2, Math.sin(a) * 0.45); g.add(d); }
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.3), M('#9a6538')); pack.position.set(0, 0.6, -0.42); g.add(pack); E.npcHead = stem; }
+    else if (N.kind === 'frog') { const body = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), M('#5fae4a')); body.scale.set(1.1, 0.8, 1); body.position.y = 0.5; g.add(body);
+      for (const sx of [-0.28, 0.28]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), M('#ffffff')); e.position.set(sx, 0.95, 0.25); const p = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), M('#222')); p.position.set(sx, 0.97, 0.4); g.add(e, p); }
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.35, 12), M('#e0c890')); hat.position.y = 1.15; g.add(hat); E.npcHead = body; }
+    else { const body = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), M('#d9d2c3')); body.scale.set(1, 1.25, 0.95); body.position.y = 0.75; g.add(body);
+      for (const sx of [-0.22, 0.22]) { const e = new THREE.Mesh(new THREE.CircleGeometry(0.17, 16), M('#ffcf3d', { emissive: '#7a5a00', emissiveIntensity: 0.3 })); e.position.set(sx, 1.05, 0.56); const p = new THREE.Mesh(new THREE.CircleGeometry(0.07, 12), M('#1a1a1a')); p.position.set(sx, 1.05, 0.57); const t = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 6), M('#b8ad99')); t.position.set(sx * 1.6, 1.5, 0.1); g.add(e, p, t); }
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 6), M('#e0a030')); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.92, 0.62); g.add(beak); E.npcHead = body; }
+    g.traverse((n) => { if (n.isMesh) n.castShadow = true; }); g.position.set(x, y, z); g.rotation.y = Math.atan2(pathX(z) - x, 0.0001) ; scene.add(g);
+    const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTex(N.icon), transparent: true, depthWrite: false })); sign.position.set(x, y + 2.3, z); sign.scale.setScalar(0.8); scene.add(sign);
+    E.npc = { obj: g, sign, x, z, gift: false, talked: false }; E.colliders.push({ x, z, r: 0.9 });
+  }
+  function emojiTex(e) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.font = '76px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, 64, 70); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+  function spawnQuestItems() { const Q = questState(); if (!Q.active || Q.have >= Q.need) return; const q = E.R.npc.quest, n = Q.need - Q.have + 2;
+    for (let i = 0; i < n; i++) { const z = -8 - E.rnd() * (LEN - 16), x = pathX(z) + (E.rnd() - 0.5) * 18; if (blocked(x, z, 0.5)) { i--; continue; } spawnLoot({ k: 'quest', id: q.item, icon: q.icon, name: q.name, n: 1 }, x, z); } }
+  function npcTalk() {
+    if (!E || !E.npc) return; const N = E.R.npc, L = lead(), Q = questState(), q = N.quest; E.npc.talked = true;
+    const hum = babbleNpc(); say(L, 'curious', '👋', null);
+    let h = `<div class="exp-npch"><span class="ic">${N.icon}</span><div><h3>${esc(N.name)}</h3><div class="bab">“${esc(hum)}”</div></div><button class="x" data-n="bye" aria-label="Close">✕</button></div>`;
+    h += `<p class="tr">${esc(N.hello)}</p><div class="exp-nrow">`;
+    h += `<button class="exp-btn" data-n="info">💡 Ask about this place</button>`;
+    h += `<button class="exp-btn" data-n="gift" ${E.npc.gift ? 'disabled' : ''}>🎁 ${E.npc.gift ? 'Gift received' : 'Say hello (gift?)'}</button>`;
+    if (!Q.active) h += `<button class="exp-btn go" data-n="quest">📜 Side quest: ${q.icon} ${esc(q.name)} ×${Q.need}</button>`;
+    else if (Q.have >= Q.need) h += `<button class="exp-btn go" data-n="turnin">📜 Hand in ${Q.need} ${q.icon}</button>`;
+    else h += `<span class="exp-qprog">📜 ${q.icon} ${Q.have}/${Q.need} found</span>`;
+    if (N.trades) h += N.trades.map((t, i) => `<button class="exp-btn" data-n="trade:${i}">🔁 ${esc(t.label)}</button>`).join('');
+    h += `</div>`; npcEl.innerHTML = h; npcEl.classList.add('on');
+  }
+  function babbleNpc() { const c = !muted && ac(); const sy = ['hrrm', 'bo', 'mm', 'ho', 'wub', 'rrr'], n = 3; const t = Array.from({ length: n }, () => sy[(Math.random() * sy.length) | 0]).join('-') + '…';
+    if (c) { let t0 = c.currentTime + 0.02; for (let i = 0; i < n; i++) { const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; const f = 110 + Math.random() * 40; o.frequency.setValueAtTime(f, t0); o.frequency.linearRampToValueAtTime(f * 0.85, t0 + 0.18);
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2); o.connect(lp); lp.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + 0.22); t0 += 0.2; } }
+    return t; }
+  npcEl.addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (!b || b.disabled || !E) return; const a = b.dataset.n, N = E.R.npc, L = lead(), Q = questState(), q = N.quest;
+    const line = (t) => { const p = npcEl.querySelector('.tr'); if (p) p.textContent = t; const bb = npcEl.querySelector('.bab'); if (bb) bb.textContent = '“' + babbleNpc() + '”'; };
+    if (a === 'bye') { npcEl.classList.remove('on'); say(L, 'happy', '👋', null); return; }
+    if (a === 'info') { const tips = [...N.tips, `The Elder by the cave is a ${FOES[E.R.elder].name}. Fight it together!`, E.chest && E.chest.open ? 'You already opened the chest. Clever sprouts!' : 'The chest by the cave holds the best loot.']; line(tips[(E.tipI = ((E.tipI ?? -1) + 1) % tips.length)]); grow(L.st, 'curiosity', 1); return; }
+    if (a === 'gift') { E.npc.gift = true; const g = N.gift(); const left = bagAdd(L.st, g); line(left ? `${N.name} wanted to give you ${itemName(g)}, but ${L.name}'s bag is full!` : `${N.name} gives ${L.name} ${itemIcon(g)} ${g.n > 1 ? g.n + ' ' : ''}${itemName(g)}.`); if (!left) { say(L, 'love', '🥰', `🎁 ${N.name} gave ${L.name} a gift`); updPack(); } npcTalk(); return; }
+    if (a === 'quest') { Q.active = true; Q.have = 0; line(q.ask); spawnQuestItems(); feed(`📜 Side quest: find ${Q.need} ${q.icon} ${q.name}`, 'grow'); setTimeout(npcTalk, 1600); return; }
+    if (a === 'turnin') { Q.active = false; Q.have = 0; Q.done++; const R = E.R, dew = 40 + R.danger * 30, got = [];
+      const lb = bagAdd(L.st, { k: 'dew', n: dew }); if (lb < dew) got.push(`💧${dew - lb}`); if (!bagAdd(L.st, { k: 'med', id: 'balm', n: 2 })) got.push('🩹×2');
+      const cur = BAG_ORDER.indexOf(L.st.bag.type); if (Q.done === 1 && cur < BAG_ORDER.length - 1) { L.st.bag.type = BAG_ORDER[cur + 1]; got.push(`${BAGS[L.st.bag.type].icon} ${BAGS[L.st.bag.type].name}`); }
+      for (const m of alive()) game.gainExp(m.sp, 20 * R.danger);
+      line(`${q.thanks} (${got.join(', ')})`); say(L, 'cheer', '🥳', `📜 Quest done for ${N.name}: ${got.join(', ')}`, { cls: 'grow' }); updPack(); setTimeout(npcTalk, 1800); return; }
+    if (a.startsWith('trade:')) { const t = N.trades[+a.slice(6)]; const ok = t.can(L.st); if (!ok) { line(t.no); return; } t.give(L.st); line(t.yes); feed(`🔁 ${L.name} traded with ${N.name}: ${t.label}`); updPack(); npcTalk(); return; }
+  });
+
+  // ---------------------------------------------------------------- geodes: harvest together
+  function spawnGeodes() { const n = 2 + (E.R.danger > 2 ? 1 : 0);
+    for (let i = 0; i < n; i++) { const z = -14 - (i + E.rnd() * 0.6) * (LEN - 30) / n, x = pathX(z) + (E.rnd() < 0.5 ? -1 : 1) * (3 + E.rnd() * 3); if (blocked(x, z, 1)) continue;
+      const g = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9, 0), new THREE.MeshStandardMaterial({ color: '#8f8aa8', roughness: 0.5, flatShading: true })); g.position.set(x, height(x, z) + 0.6, z); g.castShadow = true; scene.add(g);
+      const crys = new THREE.Group(); for (let j = 0; j < 5; j++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.6, 5), new THREE.MeshStandardMaterial({ color: '#b8f2ff', emissive: '#4fc0e0', emissiveIntensity: 0.6, roughness: 0.2 })); c.position.set((j - 2) * 0.2, 0.7, Math.sin(j) * 0.2); c.rotation.z = (j - 2) * 0.25; crys.add(c); } g.add(crys);
+      E.geodes.push({ obj: g, x, z, prog: 0, done: false, called: false }); E.colliders.push({ x, z, r: 1.0 }); } }
+
+  // ---------------------------------------------------------------- fx + HUD bits
   function burst(x, y, z, color, n = 14, sp0 = 2.5) { for (let i = 0; i < n; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshBasicMaterial({ color, transparent: true }));
     m.position.set(x, y, z); const a = Math.random() * 6.28, u = Math.random(); E.fx.push({ m, v: new THREE.Vector3(Math.cos(a) * sp0 * u, 1.5 + Math.random() * 2.5, Math.sin(a) * sp0 * u), t: 0, life: 0.7 + Math.random() * 0.4 }); scene.add(m); } }
   const toastEl = $('.exp-toast'); let toastT = 0;
   function toast(t, ms = 1300) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), ms); }
-  function feed(t) { const s = document.createElement('span'); s.textContent = t; $('.exp-feed').appendChild(s); setTimeout(() => s.remove(), 2700); }
+  function feed(t, cls = '') { const s = document.createElement('span'); s.textContent = t; if (cls) s.className = cls; const f = $('.exp-feed'); f.appendChild(s); while (f.children.length > 5) f.firstChild.remove(); setTimeout(() => s.remove(), 4200); }
 
   // ---------------------------------------------------------------- controls
   function joyMove(e) { const r = stick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, rad = r.width / 2 - 10;
@@ -389,158 +635,265 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === joy.id) joyMove(e); });
   const joyEnd = (e) => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
   stick.addEventListener('pointerup', joyEnd); stick.addEventListener('pointercancel', joyEnd);
-  atkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); attack(); });
+  atkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); attack(lead()); });
+  comboBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); doCombo(); });
+  talkBtn.addEventListener('click', () => npcTalk());
   homeBtn.addEventListener('click', () => finish(true));
-  $('.exp-quit').addEventListener('click', () => { if (E && E.phase === 'play') { if ($('.exp-quit').dataset.sure) { finish(false, 'quit'); } else { $('.exp-quit').dataset.sure = '1'; $('.exp-quit').textContent = 'Tap again: leave and lose the pack'; setTimeout(() => { delete $('.exp-quit').dataset.sure; $('.exp-quit').textContent = 'Return to map'; }, 3000); } } });
-  $('.exp-pack').addEventListener('click', () => { if (E) toast(E.pack.length ? `${E.pack.length} items in the pack` : 'The pack is empty', 1200); });
-  addEventListener('keydown', (e) => { if (!active || !E || E.phase !== 'play') return; const k = e.key.toLowerCase(); keys.add(k); if (k === ' ') { e.preventDefault(); attack(); } if (k === 'enter' && E.near) finish(true); if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault(); e.stopImmediatePropagation(); }, true);
+  teamEl.addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (!r || !E) return; const i = +r.dataset.i; if (E.team[i] && !E.team[i].out && i !== E.lead) { E.lead = i; say(lead(), 'cheer', '🫡', `🎮 You now steer ${lead().name}`); } });
+  $('.exp-quit').addEventListener('click', () => { if (E && E.phase === 'play') { const q = $('.exp-quit'); if (q.dataset.sure) { finish(false, 'quit'); } else { q.dataset.sure = '1'; q.textContent = 'Tap again: leave, bags dropped'; setTimeout(() => { delete q.dataset.sure; q.textContent = 'Return to map'; }, 3000); } } });
+  $('.exp-pack').addEventListener('click', () => { if (!E) return; toast(E.team.map((m) => `${m.name} ${bagUsed(m.st)}/${bagSlots(m.st)}`).join(' · '), 1800); });
+  addEventListener('keydown', (e) => { if (!active || !E || E.phase !== 'play') return; const k = e.key.toLowerCase(); keys.add(k); if (k === ' ') { e.preventDefault(); attack(lead()); } if (k === 'c') doCombo(); if (k === 't') npcTalk();
+    if (k === 'tab') { e.preventDefault(); const n = E.team.length; for (let j = 1; j <= n; j++) { const i = (E.lead + j) % n; if (!E.team[i].out) { E.lead = i; break; } } }
+    if (k === 'enter' && E.near) finish(true); if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault(); e.stopImmediatePropagation(); }, true);
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
-  function stats() { return game.statsOf(sp); }
-  function attack() {
-    if (!E || E.phase !== 'play' || E.atkCd > 0) return; const s = stats(); if (!s) return;
-    E.atkCd = 0.85; s.energy = Math.max(0, s.energy - 1.2); play('Cheer', { once: true, ts: 1.8 }); E.sp.ringT = 0;
-    const E2 = ELEMENTS[sp.seed] || ELEMENTS.moss, tired = s.energy < 5 ? 0.5 : 1, reach = 2.6;
-    let hit = 0; for (const f of E.foes) { if (f.dead) continue; const d = Math.hypot(f.obj.position.x - E.pos.x, f.obj.position.z - E.pos.z); if (d > reach + f.r) continue;
-      const dmg = E2.power * (1 + 0.15 * (s.level - 1)) * (0.85 + Math.random() * 0.3) * tired; f.hp -= dmg; f.flash = 0.18; hit++;
-      const k = new THREE.Vector3(f.obj.position.x - E.pos.x, 0, f.obj.position.z - E.pos.z).normalize().multiplyScalar(f.elder ? 0.6 : 1.4); f.obj.position.add(k); f.hb.visible = true;
-      if (f.hp <= 0) killFoe(f); }
-    burst(E.pos.x, E.pos.y + 0.6, E.pos.z, E.sp.ec, 10, 3);
-    if (!hit && Math.random() < 0.3) feed(`${E2.icon} ${pickTalent(s)}!`);
+  // ---------------------------------------------------------------- fighting
+  function attack(m) {
+    if (!E || E.phase !== 'play' || !m || m.out || m.atkCd > 0) return; const s = m.st;
+    m.atkCd = m === lead() ? 0.85 : 1.4; s.energy = Math.max(0, s.energy - 1.2); play(m, 'Cheer', { once: true, ts: 1.8 }); m.ringT = 0;
+    const tired = s.energy < 5 ? 0.5 : 1, reach = 2.6, brave = 0.8 + m.knobs.brave * 0.4;
+    let hit = 0; for (const f of E.foes) { if (f.dead) continue; const d = Math.hypot(f.obj.position.x - m.pos.x, f.obj.position.z - m.pos.z); if (d > reach + f.r) continue;
+      const dmg = m.el.power * (1 + 0.15 * (s.level - 1)) * (0.85 + Math.random() * 0.3) * tired * brave; f.hp -= dmg; f.flash = 0.18; hit++; f.hitBy = f.hitBy || new Set(); f.hitBy.add(m);
+      const k = new THREE.Vector3(f.obj.position.x - m.pos.x, 0, f.obj.position.z - m.pos.z).normalize().multiplyScalar(f.elder ? 0.6 : 1.3); f.obj.position.add(k); f.hb.visible = true;
+      if (f.hp <= 0) killFoe(f, [...f.hitBy]); }
+    burst(m.pos.x, m.pos.y + 0.6, m.pos.z, m.ec, 10, 3);
   }
-  function pickTalent(s) { return (s.talents && s.talents[(Math.random() * s.talents.length) | 0]) || 'Burst'; }
-  function killFoe(f) {
-    f.dead = true; scene.remove(f.obj); burst(f.obj.position.x, f.obj.position.y + 0.5, f.obj.position.z, f.F.col, 18, 3); E.kills++;
+  function killFoe(f, by = []) {
+    if (f.dead) return; f.dead = true; scene.remove(f.obj); burst(f.obj.position.x, f.obj.position.y + 0.5, f.obj.position.z, f.F.col, 18, 3); E.kills++;
     E.exp = (E.exp || 0) + f.F.exp * f.mult * (f.elder ? 3 : 1);
-    const depth = clamp(-f.obj.position.z / LEN, 0, 1); const drops = f.elder ? 0 : Math.random() < 0.75 ? 1 : 0;
-    for (let i = 0; i < drops; i++) spawnLoot(rollLoot(depth, 0.25), f.obj.position.x + (Math.random() - 0.5), f.obj.position.z + (Math.random() - 0.5), true);
-    feed(`${f.elder ? '👑 ' : ''}${f.F.name} defeated`); if (f.elder) toast('The Elder is beaten! The chest is open.', 2000);
+    const depth = clamp(-f.obj.position.z / LEN, 0, 1); if (!f.elder && Math.random() < 0.75) spawnLoot(rollLoot(depth, 0.25), f.obj.position.x + (Math.random() - 0.5), f.obj.position.z + (Math.random() - 0.5), true);
+    feed(`${f.elder ? '👑 ' : ''}${f.F.name} defeated${by.length > 1 ? ' together' : ''}`); if (f.elder) toast('The Elder is beaten! The chest is open.', 2000);
+    const near = alive().filter((m) => dist2(m.pos, f.obj.position) < 7); for (const m of near) courage(m, f.elder ? 8 : 2);
+    if (by.length > 1) for (let i = 0; i < by.length; i++) for (let j = i + 1; j < by.length; j++) if (!by[i].out && !by[j].out) trust(by[i], by[j], 2);
+    if (near.length && Math.random() < 0.5) { const m = near[(Math.random() * near.length) | 0]; say(m, 'cheer', '😆', null); }
   }
+  function hurt(m, f) {
+    f.cd = 1.2; f.lunge = 0.25; if (m.hurtT > 0 || m.out) return; const s = m.st;
+    s.health = Math.max(0, s.health - f.dmg); m.hurtT = 0.6; s.happy = Math.max(0, s.happy - 1);
+    const k = new THREE.Vector3(m.pos.x - f.obj.position.x, 0, m.pos.z - f.obj.position.z).normalize().multiplyScalar(1.1); m.pos.add(k);
+    burst(m.pos.x, m.pos.y + 0.6, m.pos.z, '#ff5a6e', 8, 2); if (!(m.onceT > 0)) play(m, 'Shiver', { once: true, ts: 2.2 }); if (m === lead() && navigator.vibrate) try { navigator.vibrate(30); } catch (e) {}
+    const mh = maxHealth(s);
+    // calls for help: scared ones call early, brave ones late
+    if (s.health < mh * (0.35 + (1 - m.knobs.brave) * 0.25) && m.helpT <= 0 && alive().length > 1) { m.helpT = 7; E.help = { m, f, t: 6 };
+      say(m, 'call', m.knobs.brave < 0.5 ? '😨' : '😣', `🆘 ${m.name} calls for help!`, { cls: 'help' }); }
+    if (s.health <= 0) faint(m);
+  }
+  function faint(m) {
+    m.out = true; m.st.health = 15; m.st.happy = Math.max(0, m.st.happy - 15); const lost = bagUsed(m.st); m.st.bag.items = [];
+    play(m, 'SleepDown', { once: true }); m.outT = 0; feed(`💫 ${m.name} fainted! A cloud carries it home${lost ? ` (its bag spilled: ${lost} item${lost === 1 ? '' : 's'} lost)` : ''}.`, 'help');
+    for (const o of alive()) { say(o, 'sad', '😢', null); }
+    if (E.help && E.help.m === m) E.help = null; updPack();
+    if (!alive().length) { setTimeout(() => finish(false, 'faint'), 1200); return; }
+    if (lead() === m) { E.lead = E.team.indexOf(alive()[0]); feed(`🎮 You now steer ${lead().name}`); }
+  }
+  function medFor(m) { return bagCount(m.st, 'med', 'balm') > 0; }
+  function heal(healer, target) { bagTake(healer.st, 'med', 'balm', 1); const mh = maxHealth(target.st); target.st.health = Math.min(mh, target.st.health + MEDS.balm.heal); burst(target.pos.x, target.pos.y + 0.9, target.pos.z, '#9cff9c', 12, 1.2);
+    if (healer === target) { say(healer, 'happy', '🩹', `🩹 ${healer.name} used a Dew Balm (+${MEDS.balm.heal} ❤️)`); }
+    else { say(healer, 'love', '🩹', `🩹 ${healer.name} shares a Dew Balm with ${target.name} (+${MEDS.balm.heal} ❤️)`); setTimeout(() => say(target, 'love', '🥰', null), 600); trust(target, healer, 8, 4); }
+    updPack(); }
 
   // ---------------------------------------------------------------- run
   function start(k) {
     region = k; ensureRenderer(); clips = loadedCreatureClips(); mapEl.style.display = 'none'; canvas.style.display = 'block';
-    build(k); size(); ui.classList.add('play'); homeBtn.classList.remove('on'); $('.exp-nm').textContent = sp.name; $('.exp-pk').textContent = '0'; $('.exp-feed').innerHTML = '';
-    // the real Sprout leaves the island
-    try { if (sp.creature) { sp.creature.setBehavior('idle'); sp.creature.root.visible = false; } } catch (e) {}
-    E.phase = 'descend'; E.dT = 0; E.pos.y = height(E.pos.x, E.pos.z); last = performance.now(); loop();
+    build(k); size(); ui.classList.add('play'); homeBtn.classList.remove('on'); $('.exp-feed').innerHTML = ''; bubsEl.innerHTML = ''; npcEl.classList.remove('on');
+    for (const m of E.team) { try { if (m.sp.creature) { m.sp.creature.setBehavior('idle'); m.sp.creature.root.visible = false; } } catch (e) {} m.st.pers.trips = (m.st.pers.trips || 0) + 1; }
+    E.phase = 'descend'; E.dT = 0; last = performance.now(); updPack(); loop();
     toast(`${REGIONS[k].icon} ${REGIONS[k].name}`, 2000);
   }
   let last = 0;
   function loop() { raf = requestAnimationFrame(loop); const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; try { tick(dt * (window.__expTimeScale || 1)); } catch (e) { console.error('explore', e); } if (scene && camera) renderer.render(scene, camera); }
   function stopLoop() { cancelAnimationFrame(raf); raf = 0; }
-  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tv = new THREE.Vector3();
+  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tv = new THREE.Vector3(), proj = new THREE.Vector3();
+
+  function moveMember(m, mx, mz, speed, dt) {
+    tv.set(mx * speed, 0, mz * speed); m.vel.lerp(tv, 1 - Math.exp(-dt * 10));
+    let nx = m.pos.x + m.vel.x * dt, nz = m.pos.z + m.vel.z * dt;
+    nx = clamp(nx, pathX(nz) - 12, pathX(nz) + 12); nz = clamp(nz, -LEN + 1.6, 3.5);
+    for (const c of E.colliders) { const dx = nx - c.x, dz = nz - c.z, d = Math.hypot(dx, dz), rr = c.r + 0.35; if (d < rr && d > 1e-4) { nx = c.x + dx / d * rr; nz = c.z + dz / d * rr; } }
+    for (const o of E.team) { if (o === m || o.out) continue; const dx = nx - o.pos.x, dz = nz - o.pos.z, d = Math.hypot(dx, dz); if (d < 0.75 && d > 1e-4) { nx = o.pos.x + dx / d * 0.75; nz = o.pos.z + dz / d * 0.75; } }
+    m.pos.x = nx; m.pos.z = nz; m.pos.y = height(nx, nz) - (inRiver(nx, nz) ? 0.35 : 0);
+    const v = Math.hypot(m.vel.x, m.vel.z);
+    if (v > 0.25) { const want = Math.atan2(m.vel.x, m.vel.z); let d = want - m.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); m.heading += d * (1 - Math.exp(-dt * 12)); }
+    if (!(m.onceT > 0)) { if (v > 0.3) play(m, 'Walk', { ts: clamp(v / 2.2, 0.6, 2.2) }); else play(m, m.st.energy < 5 ? 'Shiver' : 'Idle'); }
+    return v;
+  }
+  function goTo(m, x, z, dt, near = 0.6, fast = 1) { const dx = x - m.pos.x, dz = z - m.pos.z, d = Math.hypot(dx, dz); const L = lead(); const far = dist2(m.pos, L.pos) > 9 ? 1.5 : 1;
+    const sp2 = 3.6 * fast * far * (m.st.energy < 5 ? 0.6 : 1) * (inRiver(m.pos.x, m.pos.z) ? 0.6 : 1); if (d > near) moveMember(m, dx / d, dz / d, sp2, dt); else moveMember(m, 0, 0, 0, dt); return d; }
+  function nearestFoe(p, r) { let best = null; for (const f of E.foes) { if (f.dead) continue; const d = dist2(f.obj.position, p); if (d < r && (!best || d < best.d)) best = { f, d }; } return best; }
+
+  // companion brain: help, heal, protect, carry, harvest, forage, follow, chat
+  function companion(m, dt) {
+    const L = lead(), s = m.st, mh = maxHealth(s), K = m.knobs, A = m.ai;
+    // 1. heal myself, or a friend who asked
+    if (s.health < mh * 0.3 && medFor(m)) { heal(m, m); return; }
+    if (A.task && A.task.kind === 'heal') { const t = A.task.m; if (t.out || t.st.health > maxHealth(t.st) * 0.7 || !medFor(m)) A.task = null; else { if (goTo(m, t.pos.x, t.pos.z, dt, 1.1, 1.3) < 1.2) { heal(m, t); A.task = null; } return; } }
+    // 2. answer a call for help (trust and kindness decide how fast)
+    if (E.help && E.help.m !== m && !E.help.f.dead) { const h = E.help, tr = trustOf(s, h.m.key); if (!A.answered || A.answered !== h) { A.answered = h; if (tr > 15 || K.brave > 0.5 || Math.random() < 0.6) { A.task = { kind: 'help', f: h.f, who: h.m }; say(m, 'cheer', '😤', `🛡️ ${m.name} runs to protect ${h.m.name}`); trust(h.m, m, 4, 1); } else say(m, 'scared', '😨', `${m.name} is too scared to help ${h.m.name}…`); } }
+    if (A.task && A.task.kind === 'help') { const f = A.task.f; if (f.dead) { A.task = null; } else { if (goTo(m, f.obj.position.x, f.obj.position.z, dt, 1.5, 1.35) < 2.3) attack(m); return; } }
+    // 3. carry loot for a friend with a full bag
+    if (A.task && A.task.kind === 'carry') { const it = A.task.it; if (!E.loot.includes(it) || bagRoom(s, it.l) <= 0) A.task = null; else { if (goTo(m, it.x, it.z, dt, 0.5, 1.2) < 0.9) { pickUp(m, it); A.task = null; } return; } }
+    // 4. harvest a geode with the leader
+    if (A.task && A.task.kind === 'geode') { const g = A.task.g; if (g.done) A.task = null; else { if (goTo(m, g.x + (m.idx === 1 ? -1.2 : 1.2), g.z + 0.9, dt, 0.4) < 0.6) { g.helpers.add(m); play(m, 'Cheer', { ts: 0.8 }); } return; } }
+    // 5. a hurt friend without meds: go share
+    if (medFor(m)) for (const o of alive()) if (o !== m && o.st.health < maxHealth(o.st) * 0.4 && !medFor(o) && o.medAsk) { A.task = { kind: 'heal', m: o }; o.medAsk = false; return; }
+    // 6. scared Sprouts keep away from foes when hurt
+    const nf = nearestFoe(m.pos, 3.2);
+    if (nf && K.brave < 0.45 && s.health < mh * 0.6) { const dx = m.pos.x - nf.f.obj.position.x, dz = m.pos.z - nf.f.obj.position.z, d = Math.hypot(dx, dz) || 1; moveMember(m, dx / d, dz / d, 3.8, dt); if (m.emoT <= 0) { m.emo = '😨'; m.emoT = 1.5; } return; }
+    // 7. protect: foes near the leader or me; adventurous ones seek them out
+    const threat = nearestFoe(L.pos, 3.5) || nearestFoe(m.pos, 2.8) || (Math.random() < 1 && K.seekFoes > 0.6 ? nearestFoe(m.pos, 7) : null);
+    if (threat && (K.brave > 0.3 || dist2(threat.f.obj.position, m.pos) < 1.8)) { if (goTo(m, threat.f.obj.position.x, threat.f.obj.position.z, dt, 1.5) < 2.4) attack(m); return; }
+    // 8. curious ones grab loot nearby (only if the leader is close)
+    if (K.seekLoot > 0.5 && dist2(m.pos, L.pos) < 8) { let best = null; for (const it of E.loot) { if (it.l.k === 'quest' && false) continue; if (it.claim && it.claim !== m) continue; const d = dist2(it, m.pos); if (d < 5.5 && bagRoom(s, it.l) > 0 && (!best || d < best.d)) best = { it, d }; }
+      if (best) { if (goTo(m, best.it.x, best.it.z, dt, 0.5) < 0.9) { pickUp(m, best.it); if (Math.random() < 0.4) say(m, 'curious', '🤩', `🔍 ${m.name} found something shiny`); } return; } }
+    // 9. follow the leader
+    const off = [[0, 0], [-1.4, 1.3], [1.4, 1.3]][m.idx] || [0, 1.6], fx = L.pos.x + off[0] * K.follow / 2, fz = L.pos.z + off[1] * K.follow / 2;
+    goTo(m, fx, fz, dt, 0.9);
+  }
+  // little conversations between two Sprouts that are close: news, jokes, worries. Trust grows.
+  const TOPICS = [
+    { a: 'tell', ea: '🌼', b: 'happy', eb: '😊', line: (a, b) => `💬 ${a.name} tells ${b.name} about the flowers` },
+    { a: 'funny', ea: '😝', b: 'funny', eb: '😂', line: (a, b) => `😂 ${a.name} makes a funny noise and ${b.name} giggles` },
+    { a: 'curious', ea: '🤔', b: 'tell', eb: '💡', line: (a, b) => `💬 ${a.name} asks ${b.name} which way to go` },
+    { a: 'scared', ea: '😟', b: 'love', eb: '🤗', line: (a, b) => `🤗 ${a.name} is worried, ${b.name} cheers it up` },
+    { a: 'tell', ea: '👀', b: 'curious', eb: '😮', line: (a, b) => `💬 ${a.name} points out something behind the rocks to ${b.name}` },
+    { a: 'happy', ea: '🥰', b: 'love', eb: '🥰', line: (a, b) => `💞 ${a.name} and ${b.name} are glad to be together` },
+  ];
+  function chatter(dt) {
+    const team = alive(); if (team.length < 2) return;
+    for (const m of team) { m.chatT -= dt * (0.5 + m.knobs.chatty); if (m.chatT > 0) continue; m.chatT = 10 + Math.random() * 14;
+      const o = team.filter((x) => x !== m && dist2(x.pos, m.pos) < 4)[0]; if (!o || nearestFoe(m.pos, 6)) continue;
+      // shy Sprouts only chat with friends they trust
+      if (m.st.pers.fam === 'shy' && m.st.pers.stage === 0 && trustOf(m.st, o.key) < 25) { say(m, 'shy', '😳', Math.random() < 0.3 ? `😳 ${m.name} wants to say something to ${o.name}, but is shy` : null); trust(m, o, 1, 1); continue; }
+      const T = TOPICS[(Math.random() * TOPICS.length) | 0]; say(m, T.a, T.ea, T.line(m, o)); setTimeout(() => { if (E) say(o, T.b, T.eb, null); }, 700); trust(m, o, 1.5, 1.5); }
+  }
+
   function tick(dt) {
-    if (!E) return; E.t += dt; const s = stats(); if (!s) return;
-    const S = E.sp; S.mixer.update(dt); if (S.onceT > 0) { S.onceT -= dt; if (S.onceT <= 0) S.cur = null; }
-    // mist + lift + loot idle
-    for (const m of E.mists) { m.position.x += m.userData.v * dt; m.material.rotation += dt * 0.02; }
+    if (!E) return; E.t += dt;
+    for (const m of E.team) { m.mixer.update(dt); if (m.onceT > 0) { m.onceT -= dt; if (m.onceT <= 0) m.cur = null; } if (m.ringT < 1) { m.ringT = Math.min(1, m.ringT + dt * 2.6); m.ring.scale.setScalar(0.5 + m.ringT * 2.4); m.ring.material.opacity = 0.9 * (1 - m.ringT); } }
+    for (const mi of E.mists) { mi.position.x += mi.userData.v * dt; }
     E.lift.userData.ring.scale.setScalar(1 + Math.sin(E.t * 3) * 0.06); E.lift.userData.cloud.position.y = 9 + Math.sin(E.t * 0.8) * 0.3;
     for (const it of E.loot) { it.t += dt; it.gem.rotation.y += dt * 1.8; it.gem.position.y = 0.55 + Math.sin(it.t * 2.4) * 0.08; if (it.pop < 1) { it.pop = Math.min(1, it.pop + dt * 4); it.obj.scale.setScalar(Math.max(0.01, it.pop)); } }
-    for (let i = E.fx.length - 1; i >= 0; i--) { const p = E.fx[i]; p.t += dt; p.v.y -= 6 * dt; p.m.position.addScaledVector(p.v, dt); p.m.material.opacity = 1 - p.t / p.life; if (p.t > p.life) { scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); E.fx.splice(i, 1); } }
-    if (S.ringT < 1) { S.ringT = Math.min(1, S.ringT + dt * 2.6); S.ring.scale.setScalar(0.5 + S.ringT * 2.4); S.ring.material.opacity = 0.9 * (1 - S.ringT); }
+    for (let i = E.fx.length - 1; i >= 0; i--) { const p = E.fx[i]; p.t += dt; if (!p.line) { p.v.y -= 6 * dt; p.m.position.addScaledVector(p.v, dt); } p.m.material.opacity = 1 - p.t / p.life; if (p.t > p.life) { scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); E.fx.splice(i, 1); } }
+    if (E.blast) { const b = E.blast; b.t += dt; if (!b.mesh) { b.mesh = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), new THREE.MeshBasicMaterial({ color: b.col, transparent: true, side: THREE.DoubleSide, depthWrite: false })); b.mesh.rotation.x = -Math.PI / 2; b.mesh.position.set(b.x, height(b.x, b.z) + 0.2, b.z); scene.add(b.mesh); }
+      b.mesh.scale.setScalar(0.3 + b.t * b.rad * 2); b.mesh.material.opacity = 1 - b.t * 2; if (b.t > 0.5) { scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); E.blast = null; } }
+    if (E.npc) { E.npc.sign.position.y = height(E.npc.x, E.npc.z) + 2.3 + Math.sin(E.t * 2) * 0.1; }
+    // bubbles over heads
+    for (const m of E.team) { if (!m.bub) continue; m.bubT -= dt; if (m.bubT <= 0 || m.out) { m.bub.style.opacity = '0'; continue; }
+      proj.set(m.pos.x, m.pos.y + 1.75, m.pos.z).project(camera); m.bub.style.transform = `translate(${(proj.x + 1) / 2 * innerWidth}px,${(1 - proj.y) / 2 * innerHeight}px) translate(-50%,-100%)`; }
+    for (const m of E.team) m.emoT = Math.max(0, m.emoT - dt);
 
     if (E.phase === 'descend') {
-      E.dT += dt; const t = clamp(E.dT / 3.2, 0, 1), y0 = height(E.pos.x, E.pos.z);
-      E.pos.y = y0 + (1 - t) * (1 - t) * 18; S.holder.position.copy(E.pos); S.holder.rotation.y = E.heading + Math.sin(E.t * 2) * 0.3;
-      S.glider.visible = S.stem.visible = t < 0.98; S.glider.rotation.z = Math.sin(E.t * 2.2) * 0.2;
-      camLook.set(E.pos.x, E.pos.y + 0.6, E.pos.z); camPos.set(E.pos.x + 2.5, E.pos.y + 4 + (1 - t) * 3, E.pos.z + 9); camera.position.copy(camPos); camera.lookAt(camLook);
-      if (t >= 1) { E.phase = 'play'; play('Cheer', { once: true }); toast('Forage, fight, and come back to the Cloud Lift!', 2600); }
+      E.dT += dt; const t = clamp(E.dT / 3.2, 0, 1);
+      for (const m of E.team) { const y0 = height(m.pos.x, m.pos.z), tt = clamp(t * 1.1 - m.idx * 0.06, 0, 1); m.pos.y = y0 + (1 - tt) * (1 - tt) * 18; m.holder.position.copy(m.pos); m.holder.rotation.y = m.heading + Math.sin(E.t * 2 + m.idx) * 0.3; m.glider.visible = m.stem.visible = tt < 0.98; m.glider.rotation.z = Math.sin(E.t * 2.2 + m.idx) * 0.2; m.mark.visible = false; }
+      const L = lead(); camLook.set(L.pos.x, L.pos.y + 0.6, L.pos.z); camPos.set(L.pos.x + 2.5, L.pos.y + 4 + (1 - t) * 3, L.pos.z + 9); camera.position.copy(camPos); camera.lookAt(camLook);
+      if (t >= 1) { E.phase = 'play'; for (const m of E.team) play(m, 'Cheer', { once: true }); toast(E.team.length > 1 ? 'Stick together, forage, and come back to the Cloud Lift!' : 'Forage, fight, and come back to the Cloud Lift!', 2600);
+        if (E.team.length > 1) setTimeout(() => { if (!E) return; const a = E.team[1]; say(a, 'happy', '😊', `💬 ${a.name} babbles hello to ${E.team[0].name}`); }, 900); }
       return;
     }
     if (E.phase !== 'play') return;
+    E.comboCd = Math.max(0, (E.comboCd || 0) - dt); if (E.help) { E.help.t -= dt; if (E.help.t <= 0) E.help = null; }
     // needs: exploring is tiring, the cold more so
-    const drain = dt / 60; s.energy = Math.max(0, s.energy - drain * (6 + E.cold * 8)); s.hunger = Math.max(0, s.hunger - drain * 2); s.thirst = Math.max(0, s.thirst - drain * 2.5);
-    // move (screen-up = north, the camera looks up the path)
+    const drain = dt / 60; for (const m of alive()) { const s = m.st; s.energy = Math.max(0, s.energy - drain * (6 + E.cold * 8)); s.hunger = Math.max(0, s.hunger - drain * 2); s.thirst = Math.max(0, s.thirst - drain * 2.5); m.atkCd = Math.max(0, m.atkCd - dt); m.helpT = Math.max(0, m.helpT - dt);
+      if (m.hurtT > 0) { m.hurtT -= dt; m.model.visible = Math.floor(m.hurtT * 20) % 2 === 0; } else m.model.visible = true;
+      // hurt and no meds: ask a friend
+      if (s.health < maxHealth(s) * 0.4 && !medFor(m) && !m.medAsk && !m.medAskT && alive().some((o) => o !== m && medFor(o))) { m.medAsk = true; m.medAskT = 12; say(m, 'sad', '🥺', `🩹 ${m.name} has no meds and asks for a Dew Balm${m !== lead() && medFor(lead()) ? ` · walk ${lead().name} over to share` : ''}`, { cls: 'help' }); }
+      if (m.medAskT) m.medAskT = Math.max(0, m.medAskT - dt); }
+    // the leader shares meds too: walk up to a friend who asked and the leader hands over a balm; at very low health it uses one itself
+    const L = lead();
+    if (!L.out && medFor(L)) { if (L.st.health < maxHealth(L.st) * 0.25) heal(L, L); else for (const m of alive()) if (m !== L && m.medAsk && dist2(m.pos, L.pos) < 2.6) { heal(L, m); m.medAsk = false; break; } }
+    // the leader: player-steered
     const kx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     const kz = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-    let mx = clamp(joy.x + kx, -1, 1), mz = clamp(joy.y + kz, -1, 1); const m = Math.hypot(mx, mz); if (m > 1) { mx /= m; mz /= m; }
-    const tired = s.energy < 5 ? 0.55 : 1, wet = inRiver(E.pos.x, E.pos.z) ? 0.6 : 1, speed = 3.6 * tired * wet;
-    tv.set(mx * speed, 0, mz * speed); E.vel.lerp(tv, 1 - Math.exp(-dt * 10));
-    let nx = E.pos.x + E.vel.x * dt, nz = E.pos.z + E.vel.z * dt;
-    nx = clamp(nx, pathX(nz) - 12, pathX(nz) + 12); nz = clamp(nz, -LEN + 1.6, 3.5);
-    for (const c of E.colliders) { const dx = nx - c.x, dz = nz - c.z, d = Math.hypot(dx, dz), rr = c.r + 0.35; if (d < rr && d > 1e-4) { nx = c.x + dx / d * rr; nz = c.z + dz / d * rr; } }
-    E.pos.x = nx; E.pos.z = nz; E.pos.y = height(nx, nz) - (inRiver(nx, nz) ? 0.35 : 0);
-    const v = Math.hypot(E.vel.x, E.vel.z);
-    if (v > 0.25) { const want = Math.atan2(E.vel.x, E.vel.z); let d = want - E.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); E.heading += d * (1 - Math.exp(-dt * 12)); }
-    if (!(S.onceT > 0)) { if (v > 0.3) play('Walk', { ts: clamp(v / 2.2, 0.6, 2.2) }); else play(s.energy < 5 ? 'Shiver' : 'Idle'); }
-    S.holder.position.copy(E.pos); S.holder.rotation.y = E.heading; S.glider.visible = S.stem.visible = false;
-    if (E.hurtT > 0) { E.hurtT -= dt; S.model.visible = Math.floor(E.hurtT * 20) % 2 === 0; } else S.model.visible = true;
-    E.atkCd = Math.max(0, E.atkCd - dt);
-    // foes
+    let mx = clamp(joy.x + kx, -1, 1), mz = clamp(joy.y + kz, -1, 1); const mm = Math.hypot(mx, mz); if (mm > 1) { mx /= mm; mz /= mm; }
+    moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) ? 0.6 : 1), dt);
+    if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
+    // companions
+    for (const m of alive()) if (m !== L) companion(m, dt);
+    for (const m of E.team) { if (m.out) { m.outT = (m.outT || 0) + dt; m.holder.position.set(m.pos.x, m.pos.y + m.outT * m.outT * 3, m.pos.z); if (m.outT > 3) m.holder.visible = false; continue; }
+      m.holder.position.copy(m.pos); m.holder.rotation.y = m.heading; m.glider.visible = m.stem.visible = false; m.mark.visible = m === L && E.team.length > 1; }
+    chatter(dt);
+    // foes: chase the nearest Sprout
     for (const f of E.foes) { if (f.dead) continue; const o = f.obj; f.phase += dt; f.cd = Math.max(0, f.cd - dt);
-      const dx = E.pos.x - o.position.x, dz = E.pos.z - o.position.z, d = Math.hypot(dx, dz), chase = d < f.sense && E.pos.z < 2.5 && Math.hypot(E.pos.x - LIFT.x, E.pos.z - LIFT.z) > 2.6;
+      if (f.burn) { f.burn -= dt; f.hp -= dt * 6; if (f.hp <= 0) { killFoe(f, f.hitBy ? [...f.hitBy] : []); continue; } }
+      let tgt = null, d = 1e9; for (const m of alive()) { const dd = dist2(m.pos, o.position); if (dd < d) { d = dd; tgt = m; } }
+      const chase = tgt && d < f.sense && tgt.pos.z < 2.5 && Math.hypot(tgt.pos.x - LIFT.x, tgt.pos.z - LIFT.z) > 2.6 && !(f.frozen > 0);
       let tx = 0, tz = 0, sp2 = 0;
-      if (chase) { tx = dx / d; tz = dz / d; sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) hurt(f); }
+      if (f.frozen > 0) { f.frozen -= dt; }
+      else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) hurt(tgt, f); }
       else { if (!f.wander || Math.random() < dt * 0.25) { const a = Math.random() * 6.28; f.wander = new THREE.Vector3(f.home.x + Math.cos(a) * 3, 0, f.home.z + Math.sin(a) * 3); }
         const wx = f.wander.x - o.position.x, wz = f.wander.z - o.position.z, wd = Math.hypot(wx, wz); if (wd > 0.3) { tx = wx / wd; tz = wz / wd; sp2 = f.speed * 0.35; } }
-      if (d > f.r + 0.45 || !chase) { o.position.x += tx * sp2 * dt; o.position.z += tz * sp2 * dt; }
-      f.lunge = Math.max(0, f.lunge - dt);
-      if (sp2 > 0) o.rotation.y = Math.atan2(tx, tz);
-      const gy = height(o.position.x, o.position.z); o.position.y = f.F.float ? gy + 0.5 + Math.sin(f.phase * 3) * 0.15 : gy + Math.abs(Math.sin(f.phase * (chase ? 9 : 4))) * 0.12;
+      if (!chase || d > f.r + 0.45) { o.position.x += tx * sp2 * dt; o.position.z += tz * sp2 * dt; }
+      f.lunge = Math.max(0, f.lunge - dt); if (sp2 > 0) o.rotation.y = Math.atan2(tx, tz);
+      const gy = height(o.position.x, o.position.z); o.position.y = f.F.float ? gy + 0.5 + Math.sin(f.phase * 3) * 0.15 : gy + (f.frozen > 0 ? 0 : Math.abs(Math.sin(f.phase * (chase ? 9 : 4))) * 0.12);
       f.body.scale.y = (f.type === 'thorn' ? 0.6 : 0.85) * (1 + Math.sin(f.phase * 8) * 0.06);
-      f.body.material.emissive.set(f.flash > 0 ? '#ffffff' : f.type === 'wisp' ? f.F.col : '#000000'); f.body.material.emissiveIntensity = f.flash > 0 ? 0.9 : f.type === 'wisp' ? 0.6 : 0; f.flash = Math.max(0, f.flash - dt);
+      f.body.material.emissive.set(f.flash > 0 ? '#ffffff' : f.frozen > 0 ? '#5fc8ff' : f.burn > 0 ? '#ff6a2a' : f.type === 'wisp' ? f.F.col : '#000000'); f.body.material.emissiveIntensity = f.flash > 0 ? 0.9 : f.frozen > 0 || f.burn > 0 ? 0.6 : f.type === 'wisp' ? 0.6 : 0; f.flash = Math.max(0, f.flash - dt);
       if (f.hb.visible) { f.hbFg.scale.x = Math.max(0.001, f.hp / f.max); f.hbFg.position.x = -0.43 * (1 - f.hbFg.scale.x); f.hb.quaternion.copy(camera.quaternion); }
       if (d < f.sense) f.hb.visible = true; }
-    // loot pickup
-    for (let i = E.loot.length - 1; i >= 0; i--) { const it = E.loot[i]; if (Math.hypot(it.x - E.pos.x, it.z - E.pos.z) < 0.95 && it.pop >= 1) { E.pack.push(it.l); scene.remove(it.obj); E.loot.splice(i, 1);
-      burst(it.x, E.pos.y + 0.7, it.z, LOOT_COL[it.l.kind], 10, 1.5); feed(lootLabel(it.l)); $('.exp-pk').textContent = E.pack.length; } }
+    // the leader picks up what it walks over
+    for (let i = E.loot.length - 1; i >= 0; i--) { const it = E.loot[i]; if (it.pop >= 1 && dist2(it, L.pos) < 0.95) pickUp(L, it); }
+    for (const it of E.loot) if (it.full && dist2(it, it.full.pos) > 2.5 && it.claim !== it.full) it.full = it.claim ? it.full : null;
+    // geodes: one Sprout chips slowly, two together crack it fast
+    for (const g of E.geodes) { if (g.done) continue; g.helpers = g.helpers || new Set(); const near = alive().filter((m) => dist2(m.pos, g) < 2.0); for (const m of near) g.helpers.add(m); for (const m of [...g.helpers]) if (m.out || dist2(m.pos, g) > 2.4) g.helpers.delete(m);
+      if (dist2(L.pos, g) < 2.0 && !g.called && alive().length > 1) { g.called = true; const buddy = alive().filter((m) => m !== L).sort((a, b) => trustOf(L.st, b.key) - trustOf(L.st, a.key))[0]; buddy.ai.task = { kind: 'geode', g }; say(L, 'call', '📣', `📣 ${L.name} calls ${buddy.name} to help crack the geode`); }
+      const n = g.helpers.size; if (n) { g.prog += dt * (n >= 2 ? 0.35 : 0.11); g.obj.rotation.y += dt * 0.4 * n; g.obj.position.y = height(g.x, g.z) + 0.6 + Math.sin(E.t * 30) * 0.02 * n; if (Math.random() < dt * 6) burst(g.x, g.obj.position.y + 0.6, g.z, '#b8f2ff', 2, 1.2); }
+      if (g.prog >= 1) { g.done = true; scene.remove(g.obj); burst(g.x, height(g.x, g.z) + 1, g.z, '#b8f2ff', 30, 3); const hs = [...g.helpers];
+        spawnLoot({ k: 'dew', n: 25 + E.R.danger * 15 * (hs.length >= 2 ? 1.5 : 1) | 0 }, g.x + 1.2, g.z + 1.2, true); spawnLoot(rollLoot(0.8, 0.3), g.x - 1.2, g.z + 1.2, true); if (hs.length >= 2) spawnLoot(rollLoot(1, 0.45), g.x, g.z + 1.8, true);
+        feed(hs.length >= 2 ? `💎 ${hs.map((m) => m.name).join(' & ')} cracked a geode together (bonus loot!)` : `💎 ${hs[0] ? hs[0].name : 'The team'} cracked a geode`);
+        if (hs.length >= 2) { trust(hs[0], hs[1], 4); for (const m of hs) { say(m, 'cheer', '🥳', null); if (m.ai.task && m.ai.task.kind === 'geode') m.ai.task = null; } } } }
     // the chest
-    const C = E.chest; if (C && !C.open && Math.hypot(C.x - E.pos.x, C.z - E.pos.z) < 1.6) { if (E.elder && !E.elder.dead) { if (!C.warned) { C.warned = true; toast('Beat the Elder to open the chest!', 1800); } } else openChest(); }
+    const C = E.chest; if (C && !C.open && Math.hypot(C.x - L.pos.x, C.z - L.pos.z) < 1.6) { if (E.elder && !E.elder.dead) { if (!C.warned) { C.warned = true; toast('Beat the Elder to open the chest!', 1800); } } else openChest(); }
     if (C && C.open) C.lid.rotation.x = Math.min(1.9, C.lid.rotation.x + dt * 3);
-    // the lift
-    const nearLift = Math.hypot(E.pos.x - LIFT.x, E.pos.z - LIFT.z) < 2.2; E.near = nearLift; homeBtn.classList.toggle('on', nearLift && E.t > 4);
-    if (s.health <= 0) { finish(false, 'faint'); return; }
-    // camera: behind and above, looking up the path
+    // NPC + lift buttons
+    const nearNpc = E.npc && dist2(L.pos, E.npc) < 2.6; talkBtn.classList.toggle('on', !!nearNpc); if (!nearNpc && npcEl.classList.contains('on') && E.npc && dist2(L.pos, E.npc) > 4) npcEl.classList.remove('on');
+    if (nearNpc && !E.npc.greeted) { E.npc.greeted = true; say(L, 'curious', '👀', `${E.R.npc.icon} ${L.name} spots ${E.R.npc.name}. Tap 💬 Talk.`); }
+    const nearLift = Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z) < 2.2; E.near = nearLift; homeBtn.classList.toggle('on', nearLift && E.t > 4);
+    const P = comboPartner(); if (P && !E.comboCd) { const C2 = comboFor(L, P), cs = comboStat(C2.name); comboBtn.classList.add('on'); comboBtn.querySelector('b').textContent = C2.icon; comboBtn.querySelector('small').textContent = `${C2.name} Lv${cs.lvl}`; } else comboBtn.classList.remove('on');
+    // camera: behind and above the leader, looking up the path
     const back = innerWidth < innerHeight ? 11 : 9, up = innerWidth < innerHeight ? 9.5 : 7.5;
-    camPos.set(E.pos.x, E.pos.y + up, E.pos.z + back); camera.position.lerp(camPos, 1 - Math.exp(-dt * 5)); camLook.set(E.pos.x, E.pos.y + 0.8, E.pos.z - 2.5); camera.lookAt(camLook);
-    E.sun.position.set(E.pos.x - 8, E.pos.y + 16, E.pos.z + 6); E.sun.target.position.copy(E.pos);
-    hud(s);
-  }
-  function hurt(f) {
-    const s = stats(); f.cd = 1.2; f.lunge = 0.25; if (E.hurtT > 0) return;
-    s.health = Math.max(0, s.health - f.dmg); E.hurtT = 0.6; s.happy = Math.max(0, s.happy - 1);
-    const k = new THREE.Vector3(E.pos.x - f.obj.position.x, 0, E.pos.z - f.obj.position.z).normalize().multiplyScalar(1.1); E.pos.add(k);
-    burst(E.pos.x, E.pos.y + 0.6, E.pos.z, '#ff5a6e', 8, 2); if (!(E.sp.onceT > 0)) play('Shiver', { once: true, ts: 2.2 }); if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) {}
+    camPos.set(L.pos.x, L.pos.y + up, L.pos.z + back); camera.position.lerp(camPos, 1 - Math.exp(-dt * 5)); camLook.set(L.pos.x, L.pos.y + 0.8, L.pos.z - 2.5); camera.lookAt(camLook);
+    E.sun.position.set(L.pos.x - 8, L.pos.y + 16, L.pos.z + 6); E.sun.target.position.copy(L.pos);
+    hud();
   }
   function openChest() {
     const C = E.chest; C.open = true; const R = E.R; burst(C.x, height(C.x, C.z) + 1, C.z, '#ffd24d', 30, 3);
     const n = 3 + R.danger; for (let i = 0; i < n; i++) { const a = (i / n) * 6.28; spawnLoot(rollLoot(1, 0.35), C.x + Math.cos(a) * 1.4, C.z + 1.2 + Math.sin(a) * 1.1, true); }
-    spawnLoot({ kind: 'dew', n: 30 + R.danger * 25 }, C.x, C.z + 1.6, true); if (R.danger >= 3 || Math.random() < 0.4) spawnLoot({ kind: 'vita', id: 'rainbow' }, C.x - 1, C.z + 1.8, true);
-    toast('Treasure!', 1600); E.exp = (E.exp || 0) + 15 * R.danger;
+    spawnLoot({ k: 'dew', n: 30 + R.danger * 25 }, C.x, C.z + 1.6, true); if (R.danger >= 3 || Math.random() < 0.4) spawnLoot({ k: 'vita', id: 'rainbow', n: 1 }, C.x - 1, C.z + 1.8, true);
+    if (Math.random() < 0.35 + R.danger * 0.1) spawnLoot({ k: 'bag', id: R.danger >= 3 ? 'explorer' : 'backpack', n: 1 }, C.x + 1, C.z + 1.9, true);
+    toast('Treasure!', 1600); E.exp = (E.exp || 0) + 15 * R.danger; for (const m of alive()) say(m, 'cheer', '🤩', null);
   }
   let hudT = 0;
-  function hud(s) { hudT -= 1; if (hudT > 0) return; hudT = 6;
-    const mh = maxHealth(s); $('.exp-hp').textContent = `❤️ ${Math.round(s.health)}`; $('.hpb').style.width = (s.health / mh * 100) + '%'; $('.enb').style.width = s.energy + '%';
-    atkBtn.querySelector('.cd').style.height = (E.atkCd / 0.85 * 100) + '%';
-    const dl = Math.round(Math.hypot(E.pos.x - LIFT.x, E.pos.z - LIFT.z));
-    $('.exp-dir').textContent = E.near ? '☁️ At the Cloud Lift' : `☁️ Cloud Lift ${dl} m back · ${E.chest && E.chest.open ? 'chest opened' : '💎 chest by the cave'}${s.energy < 5 ? ' · 😴 tired' : ''}`; }
+  function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead();
+    teamEl.innerHTML = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
+      return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}"><div class="nm"><span>${m.emoT > 0 && m.emo ? m.emo : P.emoji} ${esc(m.name)}</span><span>${m.out ? '💫' : `❤️${Math.round(m.st.health)}`} 🎒${bagUsed(m.st)}/${bagSlots(m.st)}${medFor(m) ? ' 🩹' + bagCount(m.st, 'med', 'balm') : ''}</span></div>
+        <div class="exp-bar"><i style="width:${m.out ? 0 : m.st.health / mh * 100}%;background:#34d399"></i></div><div class="exp-bar thin"><i style="width:${m.st.energy}%;background:#a78bfa"></i></div></div>`; }).join('');
+    atkBtn.querySelector('.cd').style.height = (L.atkCd / 0.85 * 100) + '%';
+    const dl = Math.round(Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z)), Q = questState();
+    $('.exp-dir').textContent = E.near ? '☁️ At the Cloud Lift' : `☁️ Lift ${dl} m${Q.active ? ` · 📜 ${E.R.npc.quest.icon} ${Q.have}/${Q.need}` : ''}${E.chest && E.chest.open ? '' : ' · 💎 chest by the cave'}${L.st.energy < 5 ? ' · 😴 tired' : ''}`; }
 
   // ---------------------------------------------------------------- end of an expedition
   function finish(ok, why) {
-    if (!E || E.phase === 'end') return; E.phase = 'end'; ui.classList.remove('play'); homeBtn.classList.remove('on');
-    const s = stats(), S = game.state(), got = {};
+    if (!E || E.phase === 'end') return; E.phase = 'end'; ui.classList.remove('play'); homeBtn.classList.remove('on'); npcEl.classList.remove('on');
     let html = '';
+    const home = alive();
     if (ok) {
-      for (const l of E.pack) { if (l.kind === 'dew') S.dew += l.n; else if (l.kind === 'seed') S.seeds[l.id] = (S.seeds[l.id] || 0) + 1; else if (l.kind === 'vita') S.vitas[l.id] = (S.vitas[l.id] || 0) + 1; else if (l.kind === 'food') S.food[l.id] = (S.food[l.id] || 0) + 1;
-        const key = l.kind === 'dew' ? 'dew' : l.kind + ':' + l.id; got[key] = (got[key] || 0) + (l.n || 1); }
-      const exp = Math.round((E.exp || 0) + 4 + E.pack.length * 1.5); s.happy = Math.min(100, s.happy + 12); game.gainExp(sp, exp);
-      const items = Object.entries(got).map(([k, n]) => { if (k === 'dew') return `💧 ${n} Dewdrops`; const [kind, id] = k.split(':'); return `${kind === 'seed' ? '🌱 ' + SEEDS[id].name + ' seed' : kind === 'vita' ? (id === 'rainbow' ? '🌈 ' : '✨ ') + VITAS[id].name : SHOP.food[id].icon + ' ' + SHOP.food[id].name}${n > 1 ? ' ×' + n : ''}`; });
-      html = `<h3>☁️ Home safe!</h3><p>${esc(sp.name)} rode the Cloud Lift back with the pack.</p><ul>${items.length ? items.map((t) => `<li>${esc(t)}</li>`).join('') : '<li>Nothing this time</li>'}</ul><p>+${exp} EXP · ${E.kills} foe${E.kills === 1 ? '' : 's'} beaten${E.chest && E.chest.open ? ' · chest opened' : ''}</p>`;
-      notify(`${sp.name} came home from ${E.R.name}`, `${E.pack.length} item${E.pack.length === 1 ? '' : 's'} added to your bag.`);
+      const exp = Math.round((E.exp || 0) / Math.max(1, home.length) + 4); for (const m of home) { m.st.happy = Math.min(100, m.st.happy + 12); game.gainExp(m.sp, exp); courage(m, 3); }
+      for (let i = 0; i < home.length; i++) for (let j = i + 1; j < home.length; j++) trust(home[i], home[j], 3);
+      const rows = E.team.map((m) => { const P = persLabel(m.st); const items = m.st.bag.items.map((it) => `${itemIcon(it)}${it.n > 1 ? '×' + it.n : ''}`).join(' ');
+        const fr = E.team.filter((o) => o !== m).map((o) => `${o.name} ❤️${Math.round(trustOf(m.st, o.key))}`).join(', ');
+        return `<li><b>${P.emoji} ${esc(m.name)}</b>${m.out ? ' 💫 fainted' : ''} · 🎒 ${items || 'empty'}${fr ? `<br><small>Trust: ${esc(fr)}</small>` : ''}</li>`; }).join('');
+      html = `<h3>☁️ Home safe!</h3><p>${home.map((m) => esc(m.name)).join(' & ')} rode the Cloud Lift back. Everything stays in each Sprout's own bag: store it in the Garden whenever you like.</p><ul class="exp-res">${rows}</ul><p>+${exp} EXP each · ${E.kills} foe${E.kills === 1 ? '' : 's'} beaten${E.chest && E.chest.open ? ' · chest opened' : ''}</p>`;
+      notify(`Home from ${E.R.name}`, `${home.map((m) => m.name).join(' & ')} are back with full bags.`);
     } else {
-      s.health = Math.max(s.health, 15); s.happy = Math.max(0, s.happy - (why === 'faint' ? 20 : 5)); if (E.exp) game.gainExp(sp, Math.round(E.exp * 0.5));
-      html = why === 'faint' ? `<h3>💫 ${esc(sp.name)} fainted!</h3><p>A friendly cloud carried it home, but the pack was lost in the Lowlands${E.pack.length ? ` (${E.pack.length} item${E.pack.length === 1 ? '' : 's'})` : ''}.</p><p>Let it eat, drink and rest before the next trip.</p>`
-        : `<h3>${esc(sp.name)} came home early</h3><p>The pack was left behind.</p>`;
-      if (why === 'faint') play('SleepDown', { once: true });
+      for (const m of E.team) { if (!m.out) m.st.bag.items = []; m.st.health = Math.max(m.st.health, 15); m.st.happy = Math.max(0, m.st.happy - (why === 'faint' ? 20 : 5)); } if (E.exp) for (const m of E.team) game.gainExp(m.sp, Math.round(E.exp * 0.4 / E.team.length));
+      html = why === 'faint' ? `<h3>💫 The team fainted!</h3><p>Friendly clouds carried everyone home, but their bags spilled in the Lowlands.</p><p>Let them eat, drink and rest before the next trip.</p>` : `<h3>Came home early</h3><p>The bags were left behind.</p>`;
     }
     game.save(); game.render(true);
     endEl.innerHTML = html + `<div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button class="exp-btn go" type="button" data-a="home">Back to the island</button></div>`; endEl.classList.add('on');
   }
   endEl.addEventListener('click', (e) => { const b = e.target.closest('[data-a="home"]'); if (!b) return; endEl.classList.remove('on');
-    try { if (sp && sp.creature) { sp.creature.root.visible = true; sp.creature.setBehavior('cheer'); setTimeout(() => { try { sp.creature.setBehavior(garden.behavior || 'auto'); } catch (er) {} }, 2500); } } catch (er) {}
+    for (const sp of crew) try { if (sp.creature) { sp.creature.root.visible = true; sp.creature.setBehavior('cheer'); setTimeout(() => { try { sp.creature.setBehavior(garden.behavior || 'auto'); } catch (er) {} }, 2500); } } catch (er) {}
     close(); });
 
-  return { open, close, active: () => active, state: () => (E ? { phase: E.phase, pos: E.pos.toArray().map((v) => +v.toFixed(2)), pack: E.pack.length, foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
-    _start: start, _E: () => E, _teleport: (x, z) => { if (E) { E.pos.x = x; E.pos.z = z; } }, _attack: attack, _finish: finish, regions: REGIONS };
+  return { open, close, active: () => active, state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
+    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _talk: npcTalk, _finish: finish, _crew: () => crew, regions: REGIONS };
 }

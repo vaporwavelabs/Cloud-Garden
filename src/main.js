@@ -1210,7 +1210,7 @@ window.__sproutView = sproutView;
 // fly mode: an on-screen joystick (and WASD) flies the camera around the island; "Done" flies back to the normal view
 flyCam = createFlyCam({ camera, controls, getIsland: () => islandObj, canFly: () => !!islandObj && !(plantLevel && plantLevel.active()),
   onEnter: () => { if (sproutView && sproutView.following()) sproutView.stop({ home: false }); try { cancelRecenterTween(); } catch (e) {} },
-  onExit: () => { recenter(); } });
+  onExit: () => { lastManualOrbit = performance.now(); }, onHome: () => { recenter(); } });
 window.__fly = flyCam;
 let lastPlace = null;
 let prefQuality = LS.get('quality', params.get('quality') ? quality : gfx.suggestQuality()) === 'low' ? 'low' : (quality || 'high');

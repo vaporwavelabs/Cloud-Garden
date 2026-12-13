@@ -3,7 +3,8 @@
 //  - drag anywhere else: look around
 //  - ▲ / ▼ buttons: up and down
 //  - keyboard: WASD or arrows to move, Q / E (or Space / Shift) down / up, mouse drag to look
-// While flying, OrbitControls and the auto framing are paused; "Done" flies back to the normal view.
+// While flying, OrbitControls and the auto framing are paused. "Done flying" leaves the camera where it is (orbit from
+// there); "Home view" glides back to the island view. The menu button stays reachable while flying.
 import * as THREE from 'three';
 
 const CSS = `
@@ -12,7 +13,9 @@ const CSS = `
   box-shadow:0 8px 22px rgba(60,40,90,.18),inset 0 1px 0 rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;z-index:20;padding:0;cursor:pointer;touch-action:manipulation}
 #flyBtn svg{width:24px;height:24px;display:block;filter:drop-shadow(0 1.5px 2px rgba(70,55,100,.35));pointer-events:none}
 body.menu-open #flyBtn,body.pl-on #flyBtn,body.house-mode #flyBtn,body.fly-on #flyBtn{display:none}
-body.fly-on #menuBtn,body.fly-on #recenterBtn,body.fly-on #houseBtn,body.fly-on #sproutViewBtn,body.fly-on #sproutViewModes,body.fly-on #hint,body.fly-on #sgBtn,body.fly-on #sgPanel,body.fly-on .fps-chip{visibility:hidden!important}
+body.fly-on:not(.menu-open) #menuBtn{z-index:35}
+body.fly-on.menu-open #fly{display:none}
+body.fly-on #recenterBtn,body.fly-on #houseBtn,body.fly-on #sproutViewBtn,body.fly-on #sproutViewModes,body.fly-on #hint,body.fly-on #sgBtn,body.fly-on #sgPanel,body.fly-on .fps-chip{visibility:hidden!important}
 #fly{position:fixed;inset:0;z-index:30;display:none;font-family:Nunito,system-ui,sans-serif;touch-action:none}
 body.fly-on #fly{display:block}
 #fly .fly-look{position:absolute;inset:0;cursor:grab;touch-action:none}
@@ -27,23 +30,25 @@ body.fly-on #fly{display:block}
   background:radial-gradient(circle at 35% 30%,#fff,#ebe6f4);box-shadow:0 6px 14px rgba(40,30,70,.3),inset 0 -3px 0 rgba(120,100,160,.18)}
 #fly .fly-b.on{transform:scale(.92);background:radial-gradient(circle at 35% 30%,#fff,#d9f5c4)}
 #fly .fly-b small{display:block;font-size:10px;font-weight:900;margin-top:-4px}
-#fly .fly-done{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(14px + env(safe-area-inset-top));border:0;border-radius:999px;padding:11px 18px;min-height:44px;
+#fly .fly-top{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#fly .fly-homev{border:0;border-radius:999px;padding:9px 14px;min-height:40px;font:inherit;font-size:13px;font-weight:900;color:#5b5378;background:rgba(255,255,255,.8);box-shadow:0 4px 12px rgba(40,30,70,.2);cursor:pointer}
+#fly .fly-done{border:0;border-radius:999px;padding:11px 18px;min-height:44px;
   font:inherit;font-size:15px;font-weight:900;color:#fff;background:linear-gradient(135deg,#8fe14b,#4fc493);box-shadow:0 6px 18px rgba(79,196,147,.35);cursor:pointer}
 #fly .fly-tip{position:absolute;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.75);
   backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:13px;font-weight:800;color:#3b3355;white-space:nowrap;pointer-events:none;transition:opacity .6s}
-@media (max-width:640px){#fly .fly-tip{top:calc(70px + env(safe-area-inset-top));font-size:12px}}
+@media (max-width:640px){#fly .fly-tip{top:auto;bottom:calc(178px + env(safe-area-inset-bottom));font-size:12px}}
 @media (hover:hover) and (pointer:fine){#fly .fly-stick{width:112px;height:112px}}
 `;
 const PLANE = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5 21 4l-5.5 17-3.5-6.5z"/><path d="M12 14.5 21 4"/></svg>`;
 
-export function createFlyCam({ camera, controls, getIsland, onEnter = () => {}, onExit = () => {}, canFly = () => true } = {}) {
+export function createFlyCam({ camera, controls, getIsland, onEnter = () => {}, onExit = () => {}, onHome = () => {}, canFly = () => true } = {}) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const btn = document.createElement('button'); btn.id = 'flyBtn'; btn.type = 'button'; btn.title = 'Fly around (F)'; btn.setAttribute('aria-label', 'Fly around the island'); btn.innerHTML = PLANE;
   const ui = document.createElement('div'); ui.id = 'fly';
   ui.innerHTML = `<div class="fly-look"></div><div class="fly-tip">Joystick to fly · drag to look · ▲▼ up and down</div>
     <div class="fly-stick" aria-label="Fly joystick"><div class="fly-knob"></div></div>
     <div class="fly-ud"><button class="fly-b" data-d="1" aria-label="Fly up">▲<small>UP</small></button><button class="fly-b" data-d="-1" aria-label="Fly down">▼<small>DOWN</small></button></div>
-    <button class="fly-done" type="button">✓ Done flying</button>`;
+    <div class="fly-top"><button class="fly-done" type="button">✓ Done flying</button><button class="fly-homev" type="button">🏠 Home view</button></div>`;
   document.body.append(btn, ui);
   const $ = (s) => ui.querySelector(s);
   const look = $('.fly-look'), stick = $('.fly-stick'), knob = $('.fly-knob'), tip = $('.fly-tip');
@@ -69,7 +74,8 @@ export function createFlyCam({ camera, controls, getIsland, onEnter = () => {}, 
     controls.enabled = true; onExit();
   }
   btn.addEventListener('click', enter);
-  $('.fly-done').addEventListener('click', exit);
+  $('.fly-done').addEventListener('click', () => exit());   // stay where you are
+  $('.fly-homev').addEventListener('click', () => { exit(); onHome(); });
 
   // joystick
   const R = () => stick.getBoundingClientRect().width / 2;
@@ -98,7 +104,7 @@ export function createFlyCam({ camera, controls, getIsland, onEnter = () => {}, 
   addEventListener('keydown', (e) => {
     const t = e.target; if (t && t.closest && t.closest('input,textarea,[contenteditable]')) return;
     const k = e.key.toLowerCase();
-    if (!on) { if (k === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !document.body.classList.contains('pl-on') && !document.body.classList.contains('menu-open')) enter(); return; }
+    if (!on || document.body.classList.contains('menu-open')) { if (!on && k === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !document.body.classList.contains('pl-on') && !document.body.classList.contains('menu-open')) enter(); return; }
     if (k === 'escape' || k === 'f') { exit(); e.stopImmediatePropagation(); return; }
     e.stopImmediatePropagation(); keys.add(k); if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   }, true);
