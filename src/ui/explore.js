@@ -193,6 +193,9 @@ const CSS2 = `
 #exp .exp-feed span.combo{background:linear-gradient(90deg,#dbeafe,#fce7f3)}
 #exp .exp-feed span.help{background:#ffe4e6}
 #exp .exp-feed span.grow{background:#dcfce7}
+#exp .exp-auto{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(178px + env(safe-area-inset-bottom));pointer-events:auto;font:inherit;font-weight:900;font-size:13px;border:0;border-radius:999px;padding:9px 14px;min-height:40px;cursor:pointer;background:rgba(255,255,255,.85);color:#3b3355;box-shadow:0 4px 12px rgba(50,40,80,.22);white-space:nowrap}
+#exp .exp-auto.on{background:linear-gradient(135deg,#8fe14b,#4fc493);color:#fff}
+#exp .exp-btn.auto{background:linear-gradient(135deg,#ffe08a,#8fe14b);color:#3b3355}
 #exp .exp-res{list-style:none;padding:0;margin:10px 0;text-align:left;display:block!important}
 #exp .exp-end .exp-res li{display:block;border-radius:14px;margin:6px 0}
 #exp .exp-dir,#exp .exp-quit{top:calc(96px + env(safe-area-inset-top))}
@@ -208,7 +211,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     <div class="exp-map"><h2>The Lowlands</h2><div class="sub"></div><div class="exp-stage">${MAP_SVG}</div><div class="exp-info exp-glass"></div></div>
     <div class="exp-hud">
       <div class="exp-top"><div class="exp-team exp-glass"></div><div class="exp-pack exp-glass">🎒 <span class="exp-pk">0</span><small>items</small></div></div>
-      <div class="exp-dir"></div><div class="exp-feed"></div><button class="exp-quit" type="button">Return to map</button><div class="exp-bubs"></div>
+      <div class="exp-dir"></div><div class="exp-feed"></div><button class="exp-quit" type="button">Return to map</button><button class="exp-auto" type="button"></button><div class="exp-bubs"></div>
       <div class="exp-stick"><div class="exp-knob"></div></div>
       <div class="exp-acts"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-talk" type="button">💬 Talk</button><button class="exp-combo" type="button"><b></b><small></small></button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button></div>
       <button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button>
@@ -286,12 +289,13 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       <p>Foes: ${r.foes.map((f) => FOES[f].name).join(', ')} · ${r.npc.icon} ${esc(r.npc.name)} lives here · suggested level ${r.lv}+</p>
       <div class="exp-chips">${chips}</div>
       ${why ? `<p class="exp-warn">${esc(why)}</p>` : lv < r.lv ? `<p class="exp-warn">Your team is level ${lv}. This will be tough!</p>` : ''}
-      <div class="row"><button class="exp-btn" data-a="close">Stay home</button><button class="exp-btn go" data-a="go" ${why ? 'disabled' : ''}>🍃 Glide down${crew.length > 1 ? ' together' : ''}</button></div>`;
+      <div class="row"><button class="exp-btn" data-a="close">Stay home</button><button class="exp-btn go" data-a="go" ${why ? 'disabled' : ''}>🍃 Glide down${crew.length > 1 ? ' together' : ''}</button></div>
+      <div class="row"><button class="exp-btn auto" data-a="auto" ${why ? 'disabled' : ''}>🌿 Let ${crew.length > 1 ? 'them' : esc(crew[0] ? crew[0].name : 'it')} explore on ${crew.length > 1 ? 'their' : 'its'} own</button></div>`;
   }
   stage.addEventListener('click', (e) => { const b = e.target.closest('.exp-pin'); if (b) selectRegion(b.dataset.r); });
   info.addEventListener('click', (e) => { const b = e.target.closest('[data-a],[data-k]'); if (!b || b.disabled) return;
     if (b.dataset.k) { const x = garden.list.find((y) => y.key === b.dataset.k); if (!x) return; if (crew.includes(x)) { if (crew.length > 1) { crew = crew.filter((y) => y !== x); if (x === leadSp) leadSp = crew[0]; } } else if (crew.length < 3) crew.push(x); else notify('Up to 3 Sprouts can go together.'); selectRegion(region); return; }
-    if (b.dataset.a === 'close') close(); else if (b.dataset.a === 'go') { ac(); start(region); } });
+    if (b.dataset.a === 'close') close(); else if (b.dataset.a === 'go') { ac(); start(region); } else if (b.dataset.a === 'auto') { ac(); start(region, true); } });
   function close() { stopLoop(); active = false; document.body.classList.remove('exp-on'); ui.classList.remove('play'); npcEl.classList.remove('on'); bubsEl.innerHTML = ''; disposeScene(); onEnd(); }
 
   // ---------------------------------------------------------------- the world
@@ -600,7 +604,8 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (c) { let t0 = c.currentTime + 0.02; for (let i = 0; i < n; i++) { const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; const f = 110 + Math.random() * 40; o.frequency.setValueAtTime(f, t0); o.frequency.linearRampToValueAtTime(f * 0.85, t0 + 0.18);
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2); o.connect(lp); lp.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + 0.22); t0 += 0.2; } }
     return t; }
-  npcEl.addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (!b || b.disabled || !E) return; const a = b.dataset.n, N = E.R.npc, L = lead(), Q = questState(), q = N.quest;
+  npcEl.addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (!b || b.disabled || !E) return; npcDo(b.dataset.n); });
+  function npcDo(a) { if (!E) return; const N = E.R.npc, L = lead(), Q = questState(), q = N.quest;
     const line = (t) => { const p = npcEl.querySelector('.tr'); if (p) p.textContent = t; const bb = npcEl.querySelector('.bab'); if (bb) bb.textContent = '“' + babbleNpc() + '”'; };
     if (a === 'bye') { npcEl.classList.remove('on'); say(L, 'happy', '👋', null); return; }
     if (a === 'info') { const tips = [...N.tips, `The Elder by the cave is a ${FOES[E.R.elder].name}. Fight it together!`, E.chest && E.chest.open ? 'You already opened the chest. Clever sprouts!' : 'The chest by the cave holds the best loot.']; line(tips[(E.tipI = ((E.tipI ?? -1) + 1) % tips.length)]); grow(L.st, 'curiosity', 1); return; }
@@ -612,7 +617,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       for (const m of alive()) game.gainExp(m.sp, 20 * R.danger);
       line(`${q.thanks} (${got.join(', ')})`); say(L, 'cheer', '🥳', `📜 Quest done for ${N.name}: ${got.join(', ')}`, { cls: 'grow' }); updPack(); setTimeout(npcTalk, 1800); return; }
     if (a.startsWith('trade:')) { const t = N.trades[+a.slice(6)]; const ok = t.can(L.st); if (!ok) { line(t.no); return; } t.give(L.st); line(t.yes); feed(`🔁 ${L.name} traded with ${N.name}: ${t.label}`); updPack(); npcTalk(); return; }
-  });
+  }
 
   // ---------------------------------------------------------------- geodes: harvest together
   function spawnGeodes() { const n = 2 + (E.R.danger > 2 ? 1 : 0);
@@ -693,11 +698,11 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     updPack(); }
 
   // ---------------------------------------------------------------- run
-  function start(k) {
+  function start(k, auto = false) {
     region = k; ensureRenderer(); clips = loadedCreatureClips(); mapEl.style.display = 'none'; canvas.style.display = 'block';
     build(k); size(); ui.classList.add('play'); homeBtn.classList.remove('on'); $('.exp-feed').innerHTML = ''; bubsEl.innerHTML = ''; npcEl.classList.remove('on');
     for (const m of E.team) { try { if (m.sp.creature) { m.sp.creature.setBehavior('idle'); m.sp.creature.root.visible = false; } } catch (e) {} m.st.pers.trips = (m.st.pers.trips || 0) + 1; }
-    E.phase = 'descend'; E.dT = 0; last = performance.now(); updPack(); loop();
+    E.phase = 'descend'; E.dT = 0; E.auto = auto; E.AP = { goal: null, t: 0, stuckT: 0, lastP: null, npcStep: 0, npcT: 0, sayT: 4 }; setAuto(auto, true); last = performance.now(); updPack(); loop();
     toast(`${REGIONS[k].icon} ${REGIONS[k].name}`, 2000);
   }
   let last = 0;
@@ -805,7 +810,8 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const kx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     const kz = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
     let mx = clamp(joy.x + kx, -1, 1), mz = clamp(joy.y + kz, -1, 1); const mm = Math.hypot(mx, mz); if (mm > 1) { mx /= mm; mz /= mm; }
-    moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) ? 0.6 : 1), dt);
+    if (E.auto && (Math.abs(mx) > 0.15 || Math.abs(mz) > 0.15)) setAuto(false);   // touching the stick takes over
+    if (E.auto) autoLead(L, dt); else moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) ? 0.6 : 1), dt);
     if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
     // companions
     for (const m of alive()) if (m !== L) companion(m, dt);
@@ -854,6 +860,69 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     E.sun.position.set(L.pos.x - 8, L.pos.y + 16, L.pos.z + 6); E.sun.target.position.copy(L.pos);
     hud();
   }
+
+  // ---------------------------------------------------------------- autonomous play: the team explores on its own
+  // The leader decides where to go: fight what is close (with a combo when a friend is near), visit the NPC (gift, side quest,
+  // hand-in), crack geodes, forage within reach, push on toward the Elder and the chest, and head back to the Cloud Lift when
+  // the bags are full, someone is badly hurt, or the trip has run long. The player can take over any time (stick or the pill).
+  const autoBtn = $('.exp-auto');
+  function setAuto(on, quiet = false) { if (!E) return; E.auto = on; autoBtn.textContent = on ? '🌿 On their own · tap to steer' : '🌿 Let them explore'; autoBtn.classList.toggle('on', on);
+    if (!quiet) { toast(on ? 'The Sprouts explore on their own' : `You steer ${lead().name}`, 1400); if (on) say(lead(), 'cheer', '🧭', `🧭 ${lead().name} leads the way`); } }
+  autoBtn.addEventListener('click', () => { if (E && E.phase === 'play') setAuto(!E.auto); });
+  function roomLeft() { return alive().reduce((a, m) => a + (bagSlots(m.st) - bagUsed(m.st)), 0); }
+  function autoGoal(L) {
+    const A = E.AP, mh = maxHealth(L.st), Q = questState(), weakest = Math.min(...alive().map((m) => m.st.health / maxHealth(m.st)));
+    const anyMeds = alive().some(medFor), longTrip = E.t > 420, done = E.chest && E.chest.open && !E.loot.some((it) => it.pop >= 1 && it.l.k !== 'quest' && dist2(it, E.chest) < 5);
+    const ready = E.npc && Q.active && Q.have >= Q.need && !E.npc.autoTurnin;
+    if ((weakest < 0.3 && !anyMeds) || roomLeft() <= 0 || longTrip || done || alive().every((m) => m.st.energy < 4)) return ready ? { kind: 'npc' } : { kind: 'home', why: roomLeft() <= 0 ? 'bags full' : longTrip ? 'getting late' : done ? 'treasure found' : 'need rest' };
+    // fight: anything close, or a foe going after a friend
+    const nf = nearestFoe(L.pos, L.st.health > mh * 0.35 ? 5 : 2.2); if (nf && (!nf.f.elder || L.st.health > mh * 0.5)) return { kind: 'fight', f: nf.f };
+    for (const m of alive()) { const t = nearestFoe(m.pos, 2.5); if (t && dist2(m.pos, L.pos) < 9) return { kind: 'fight', f: t.f }; }
+    // the NPC: say hello, take the quest, hand it in
+    if (E.npc && (!E.npc.autoVisit || (ready && dist2(E.npc, L.pos) < 12))) return { kind: 'npc' };
+    // quest items, geodes, loot within reach
+    let best = null; const consider = (x, z, kind, ref, w = 1) => { const d = Math.hypot(x - L.pos.x, z - L.pos.z) * w; if (!best || d < best.d) best = { kind, ref, x, z, d }; };
+    for (const it of E.loot) { if (it.pop < 1 || it.claim) continue; if (it.l.k === 'quest' ? !Q.active : bagRoom(L.st, it.l) <= 0 && roomLeft() <= 0) continue; const d = dist2(it, L.pos); if (d < (it.l.k === 'quest' ? 30 : 9)) consider(it.x, it.z, 'loot', it, it.l.k === 'quest' ? 0.6 : 1); }
+    for (const g of E.geodes) if (!g.done && dist2(g, L.pos) < 14) consider(g.x + 1.1, g.z + 1.1, 'geode', g, 0.8);
+    if (best) return best;
+    // otherwise on toward the cave: the Elder, then the chest
+    if (E.elder && !E.elder.dead && dist2(E.elder.obj.position, L.pos) < 9) return L.st.health > mh * 0.5 ? { kind: 'fight', f: E.elder } : { kind: 'home', why: 'too hurt for the Elder' };
+    if (E.chest && !E.chest.open && (!E.elder || E.elder.dead)) return { kind: 'chest' };
+    return { kind: 'onward' };
+  }
+  function autoLead(L, dt) {
+    const A = E.AP; A.t -= dt; A.sayT -= dt;
+    if (A.t <= 0 || !A.goal) { const was = A.goal && A.goal.kind; A.goal = autoGoal(L); A.t = 0.6;
+      if (A.goal.kind !== was && A.sayT <= 0) { A.sayT = 5; const G = A.goal;
+        if (G.kind === 'home') say(L, 'call', '☁️', `☁️ ${L.name} decides to head home (${G.why})`, { cls: 'grow' });
+        else if (G.kind === 'fight') say(L, 'call', '😠', `⚔️ ${L.name} spots a ${G.f.F.name}${alive().length > 1 ? ' and calls the team' : ''}`, { cls: 'help' });
+        else if (G.kind === 'npc') say(L, 'curious', '👀', `${E.R.npc.icon} ${L.name} goes to visit ${E.R.npc.name}`);
+        else if (G.kind === 'geode') say(L, 'curious', '💎', `💎 ${L.name} found a crystal geode`);
+        else if (G.kind === 'chest') say(L, 'cheer', '🤩', `🗝️ ${L.name} runs for the chest`);
+        else if (G.kind === 'onward' && Math.random() < 0.4) say(L, 'happy', '🧭', null); } }
+    const G = A.goal, sp = (L.st.energy < 5 ? 0.6 : 1); let tx = L.pos.x, tz = L.pos.z, near = 0.5;
+    if (G.kind === 'home') { tx = LIFT.x; tz = LIFT.z; near = 0.8; if (Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z) < 1.4 && E.t > 4) { finish(true); return; } }
+    else if (G.kind === 'fight') { const f = G.f; if (f.dead) { A.t = 0; } else { tx = f.obj.position.x; tz = f.obj.position.z; near = 1.6;
+      const d = dist2(f.obj.position, L.pos); if (d < 2.6) { attack(L); const P = comboPartner(); if (P && !E.comboCd && (f.elder || f.hp > 20)) doCombo(); } } }
+    else if (G.kind === 'npc') { tx = E.npc.x; tz = E.npc.z + 1.6; near = 0.6; if (dist2(L.pos, { x: tx, z: tz }) < 1.4) { autoNpc(dt); moveMember(L, 0, 0, 0, dt); return; } }
+    else if (G.kind === 'loot') { tx = G.x; tz = G.z; near = 0.2; if (!E.loot.includes(G.ref)) A.t = 0; }
+    else if (G.kind === 'geode') { tx = G.x; tz = G.z; near = 0.3; if (G.ref.done) A.t = 0; }
+    else if (G.kind === 'chest') { tx = E.chest.x; tz = E.chest.z + 1.2; near = 0.4; }
+    else { const z = Math.max(-LEN + 6, L.pos.z - 5); tx = pathX(z); tz = z; }
+    // unstick: if barely moving for a while, sidestep
+    if (A.side > 0) { A.side -= dt; moveMember(L, A.sx, A.sz, 3.6 * sp, dt); return; }
+    const d = goTo(L, tx, tz, dt, near, sp);
+    A.stuckT += dt; if (A.stuckT > 2.5) { if (A.lastP && Math.hypot(L.pos.x - A.lastP.x, L.pos.z - A.lastP.z) < 0.6 && d > near + 0.5) { const a = Math.random() * 6.28; A.sx = Math.cos(a); A.sz = Math.sin(a) * 0.5 + 0.5; A.side = 0.9; } A.stuckT = 0; A.lastP = { x: L.pos.x, z: L.pos.z }; }
+  }
+  function autoNpc(dt) {   // a little visit: hello, gift, quest, hand-in, goodbye; the player watches it in the NPC card
+    const A = E.AP, Q = questState(); A.npcT -= dt; if (A.npcT > 0) return; A.npcT = 1.6;
+    if (!npcEl.classList.contains('on')) { npcTalk(); return; }
+    if (!E.npc.gift) { npcDo('gift'); return; }
+    if (Q.active && Q.have >= Q.need) { npcDo('turnin'); E.npc.autoTurnin = true; return; }
+    if (!Q.active && !E.npc.autoQuest) { E.npc.autoQuest = true; npcDo('quest'); A.npcT = 2.4; return; }
+    if (!E.npc.autoInfo) { E.npc.autoInfo = true; npcDo('info'); A.npcT = 2.2; return; }
+    npcDo('bye'); E.npc.autoVisit = true; A.t = 0;
+  }
   function openChest() {
     const C = E.chest; C.open = true; const R = E.R; burst(C.x, height(C.x, C.z) + 1, C.z, '#ffd24d', 30, 3);
     const n = 3 + R.danger; for (let i = 0; i < n; i++) { const a = (i / n) * 6.28; spawnLoot(rollLoot(1, 0.35), C.x + Math.cos(a) * 1.4, C.z + 1.2 + Math.sin(a) * 1.1, true); }
@@ -895,5 +964,5 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     close(); });
 
   return { open, close, active: () => active, state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
-    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _talk: npcTalk, _finish: finish, _crew: () => crew, regions: REGIONS };
+    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _crew: () => crew, regions: REGIONS };
 }

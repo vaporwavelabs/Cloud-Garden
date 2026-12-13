@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLighting } from './lighting/dayNight.js';
 import { createWeatherFx, STATES, windVector } from './weather/weatherFx.js';
 import { createLiveWeather, astro, localTime, compass } from './weather/liveWeather.js';
+import { createGameWeather } from './weather/gameWeather.js';
 import { WeatherCard3D } from './ui/weather-card.js';
 import { createBackdrop } from './ui/backdrop.js';
 import { createCardPanels, PANEL_NAMES } from './ui/card-panels.js';
@@ -32,8 +33,10 @@ import { createGfx } from './engine/gfx.js';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
+// Cloud Garden: no real-world forecast. The island has its own clock and weather that changes by itself (weather/gameWeather.js).
 // island level: the boot loader picks one level (?level=N or the player's saved choice) and loads only that island's model
 const LEVEL = Math.max(1, Math.min(3, +(window.__boot && window.__boot.level) || +params.get('level') || 1));
+const gw = createGameWeather({ level: LEVEL, store: (() => { try { return localStorage; } catch (e) { return null; } })() });
 window.__level = LEVEL;          // deterministic stepping driven by window.__api.advance()
 const QUALITY = { high: { fluid: 3000, layer: [4, 2], fluidScale: 0.75, petals: 260, pr: 2, look: 'med' },    // look = lighting/weather preset
                   low:  { fluid: 800,  layer: [3, 1], fluidScale: 0.5, petals: 90,  pr: 1, look: 'low' } };
@@ -1091,11 +1094,12 @@ function refreshOutputs() {
 }
 function applyWeather() {
   if (override()) { const d = dbgState(); fx.setState(d.state, d.intensity, d.windDir, d.windSpeed, { heat: Math.max(0, Math.min(1, (d.temp - 30) / 8)), temp: d.temp }); }
+  else if (gw) { const g = gw.state(); fx.setState(g.state, g.intensity, g.windDir, g.windSpeed, { heat: g.heat, temp: g.temp }); }
   else if (live) { const w = live.weather; fx.setState(w.state, w.intensity, w.windDir, w.windSpeed, { heat: w.heat, temp: w.temp }); }
   else fx.setState('partly', 0.5, 270, 8, { heat: 0 });   // live mode but no data yet: calm sky (clears any manual storm)
 }
 function applyTime() {
-  if (override() || !live) { lighting.setCelestial(null); lighting.setHours(override() ? +$('hr').value : lighting.getHours()); return; }
+  if (override() || !live) { lighting.setCelestial(null); lighting.setHours(override() ? +$('hr').value : gw ? gw.hours() : lighting.getHours()); return; }
   const p = live.place, a = astro(p.latitude, p.longitude, p.timezone);
   lighting.setCelestial({ sunDir: new THREE.Vector3(a.sunDir.x, a.sunDir.y, a.sunDir.z), moonDir: new THREE.Vector3(a.moonDir.x, a.moonDir.y, a.moonDir.z), moonLight: a.moonLight });
   lighting.setHours(a.hours); live.astro = a;
@@ -1117,6 +1121,8 @@ const ADV = { // title, tag, advice
 const NOTABLE = new Set(['thunderstorm', 'heavyrain', 'snow', 'sleet', 'windy', 'heat', 'fog', 'tornado']);
 function wx() {   // the current weather in one shape (manual or live)
   const ov = override(), d = dbgState(), night = (lighting.state.sunUp ?? 1) < 0.35;
+  if (!ov && gw) { const g = gw.state(), hum = { rain: 88, heavyrain: 95, drizzle: 82, fog: 97, snow: 85, sleet: 90, thunderstorm: 90, overcast: 72, partly: 58, clear: 45, windy: 50, heat: 28 }[g.state] ?? 60;
+    return { state: g.state, night, tempC: g.temp, windKmh: g.windSpeed, windDir: g.windDir, humidity: hum, uv: night ? 0 : ({ clear: 7, partly: 5, heat: 9, overcast: 2 }[g.state] ?? 1), precip: 0, city: 'Floating Isle' }; }
   if (!ov && !live) return { state: 'offline', night, tempC: null, windKmh: null, windDir: null, humidity: null, uv: null, precip: 0, city: net.want || '—', offline: true };
   if (ov || !live) { const st = ov ? d.state : fx.getState().state;
     const hum = { rain: 88, heavyrain: 95, drizzle: 82, fog: 97, snow: 85, sleet: 90, thunderstorm: 90, overcast: 72, partly: 58, clear: 45, windy: 50, heat: 28, tornado: 80 }[st] ?? 60;
@@ -1154,12 +1160,16 @@ function renderCard() {
   const cond = COND[x.state] ? COND[x.state][x.night ? 1 : 0] : x.state;
   const status = !override() && x.cached ? `Cached · ${hhmm(live.cached || x.cached)}` : '';
   card.setData({ city: x.city, temp: x.tempC == null ? null : toU(x.tempC), unit, cond, humidity: x.humidity, wind: x.windKmh == null ? null : windU(x.windKmh), uv: x.uv, icon: ICON[x.state][x.night ? 1 : 0], status });
-  const time = override() ? $('hrO').textContent : live ? localTime(live.place.timezone) : '';
+  const gh = gw ? gw.hours() : 0, time = override() ? $('hrO').textContent : gw ? `${String(Math.floor(gh)).padStart(2, '0')}:${String(Math.floor(gh % 1 * 60)).padStart(2, '0')}` : live ? localTime(live.place.timezone) : '';
   $('placeLine').textContent = `${live ? live.place.name + (live.place.country ? ', ' + live.place.country : '') : 'Floating Isle'}${time ? ' · ' + time : ''} · ${cond} ${Math.round(toU(x.tempC))}°${unit}${status ? ' · ' + status.toLowerCase() : ''}`;
   if (window.__ready || live || override()) advisory.update(buildAdvisory(x));
 }
 let clockTick = 0;
-function tickClock(dt) { clockTick += dt; if (clockTick > 5) { clockTick = 0; if (!override() && live) applyTime(); renderCard(); } }
+let gwApplyT = 0;
+function tickClock(dt) {
+  if (gw && !override()) { const changed = gw.tick(dt); gwApplyT += dt;
+    if (changed || gwApplyT > 2) { gwApplyT = 0; applyWeather(); applyTime(); if (changed) { const g = gw.state(); window.dispatchEvent(new CustomEvent('cg-weather', { detail: g })); } } }
+  clockTick += dt; if (clockTick > 5) { clockTick = 0; if (!override() && live) applyTime(); renderCard(); } }
 refreshOutputs();
 
 // ------------------------------------------------------------------ Sprout garden (seeds x Vitamix)
@@ -1291,9 +1301,8 @@ if (!TEST) { renderer.setAnimationLoop(loop);
   // ?place= wins; otherwise the location calibrator: a stored real fix is used directly; while the first-start prompt is up, the named default city loads
   // Cloud Garden: the "use current location?" prompt waits until the player is past the intro / planting level (the default city loads meanwhile)
   const runLoc = () => geoLoc.start().then((r) => { if (r !== true) defaultStart(); }).catch((e) => { console.warn('location start failed', e); defaultStart(); });
-  if (params.get('place') || params.has('noloc')) defaultStart();
-  else if (SKIP_INTRO || (geoLoc.stored() && geoLoc.stored().asked)) runLoc();
-  else { defaultStart(); window.__startLoc = runLoc; } }
+  // Cloud Garden has no forecast: no city lookup, no location prompt; the island's own weather runs from the start
+  void defaultStart; void runLoc; net.status = 'ok'; applyWeather(); applyTime(); fx.snap && fx.snap(); renderCard(); }
 function startLocation() { if (startLocation.done) return; startLocation.done = true; if (window.__startLoc) window.__startLoc(); }
 
 // ------------------------------------------------------------------ test/automation API
@@ -1361,6 +1370,7 @@ window.__api = {
   advisory: () => ({ phase: advisory.phase, current: advisory.current }), showAdvisory() { advisory.show(advisory.current || buildAdvisory()); }, settleAdvisory() { advisory.settle(); },
   chooseQuality, houseMode: (v) => { if (v != null) houseMode.set(v); return houseMode.on(); },
   perfState: () => ({ quality, pref: prefQuality, look: lighting.getQuality() }), voiceState: () => ({ muted: voice.isMuted(), volume: voice.getVolume(), speakers: voice.speakers().length, unlocked: voice.unlocked }),
+  gameWeather: () => gw && { ...gw.state(), left: gw.left() }, setGameWeather: (st, k, secs) => { gw.set(st, k, secs); applyWeather(); applyTime(); renderCard(); }, setGameHours: (h) => { gw.setHours(h); applyTime(); },
   sproutMode: () => garden && garden.mode, net: () => ({ log: net.log, status: net.status, msg: net.msg, retryN: net.retryN, want: net.want }),
   chimney: () => fx.getChimney(), setChimney(m) { $('chim').value = m; fx.setChimney(m); },
   geo: () => ({ stored: geoLoc.stored(), log: geoLoc.log.slice(), place: live && live.place }), fpsChip: () => ({ collapsed: window.__fpsChip.isCollapsed(), text: window.__fpsChip.el.textContent, ls: localStorage.getItem('fi.fpsCollapsed') }),
