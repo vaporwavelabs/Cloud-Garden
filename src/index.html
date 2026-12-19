@@ -181,7 +181,7 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = '0046dcc30e';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = '7125ee8ef1';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' }, 3: { full: './floating_island_l3.gltf', lite: './floating_island_l3_lite.gltf' } };

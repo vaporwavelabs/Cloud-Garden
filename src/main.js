@@ -161,7 +161,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   window.__garden = garden;
   // Sprout Garden: needs, levels, seed drops, shop and cross-breeding (ui/garden-game.js)
   game = createGardenGame({ garden, voice, getWeather: getWeatherForSprouts, isNight: () => (lighting.state.sunUp ?? 1) < 0.35, notify,
-    onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, onExplore: (sp) => { if (explore) explore.open(sp); }, onProfile: (sp) => { if (profile) profile.open(sp); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
+    onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, onExplore: (sp) => { if (explore) explore.open(sp); }, onProfile: (sp, tab) => { if (profile) profile.open(sp, tab); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
     onChange: () => renderSproutUI(), onLevelUp: (sp, lvl) => { if (lvl >= 2) unlockIsland(Math.min(3, lvl), sp); } });
   // a Sprout that already reached level 2 before islands could grow unlocks Level 2 too (quietly; the menu shows it)
   if (maxSproutLevel() >= 2 && envUnlocked() < Math.min(3, maxSproutLevel())) unlockIsland(Math.min(3, maxSproutLevel()), null, true);
@@ -169,7 +169,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   // Explore mode: a Sprout leaves the island to forage in the Lowlands (own renderer; the island loop pauses meanwhile)
   explore = createExplore({ game, garden, notify, onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); }, onEnd: () => { last = performance.now(); } });
   window.__explore = explore;
-  profile = createProfile({ game, garden }); window.__profile = profile;
+  profile = createProfile({ game, garden, onExplore: (sp) => { if (explore) explore.open(sp); }, onView: (sp) => { if (sproutView) sproutView.pick(sp.id); } }); window.__profile = profile;
   // Player & saves: progress is saved on this device every few seconds (and to the viewer's own storage in the preview);
   // a backup file carries it anywhere
   { const B = window.__boot, P = B && B.profiles, line = $('saveLine');
@@ -186,7 +186,8 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   const restoreP = TEST ? Promise.resolve() : garden.restore().catch(e => console.error('sprout restore failed', e));
   // Cloud Garden planting level (ui/plant-level.js)
   plantLevel = createPlantLevel({ scene, camera, renderer, controls, getIsland: () => islandObj, getClouds: () => cloudInfos.map((c, i) => ({ obj: c.mesh || c.obj, i })),
-    hitCloud, game, garden, homeFrame: () => computeHomeFrame(), applyPose, notify,
+    hitCloud, game, garden, homeFrame: () => computeHomeFrame(), applyPose, notify, getFly: () => flyCam,
+    onStart: () => { try { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); if (profile && profile.isOpen()) profile.close(); game.setOpen(false); setMenu(false); } catch (e) {} },
     onDone: (ok, sp) => { LS.set('hintDone', true); renderSproutUI(); startLocation(); if (ok && sp && sproutView) setTimeout(() => {}, 0); } });
   window.__plantLevel = plantLevel;
   launcher.progress(0.85);
@@ -1231,7 +1232,7 @@ sproutView = createSproutView({
 });
 window.__sproutView = sproutView;
 // fly mode: an on-screen joystick (and WASD) flies the camera around the island; "Done" flies back to the normal view
-flyCam = createFlyCam({ camera, controls, getIsland: () => islandObj, canFly: () => !!islandObj && !(plantLevel && plantLevel.active()),
+flyCam = createFlyCam({ camera, controls, getIsland: () => islandObj, canFly: () => !!islandObj && !(plantLevel && plantLevel.active() && !plantLevel.scouting()),
   onEnter: () => { if (sproutView && sproutView.following()) sproutView.stop({ home: false }); try { cancelRecenterTween(); } catch (e) {} },
   onExit: () => { lastManualOrbit = performance.now(); }, onHome: () => { recenter(); } });
 window.__fly = flyCam;
@@ -1302,7 +1303,7 @@ function loop() { const now = performance.now(); const dt = Math.max(0, (now - l
   if (explore && explore.active()) return;   // the Lowlands are on screen
   // one bad frame must not freeze the island or flood the console: log it, skip the frame, keep going;
   // a burst of failures (> 30 in 5 s) drops to light quality once, which removes the heaviest effects
-  try { tickClock(dt); step(dt); gfx.frame(dt, stats.fps); if (pondWater && pondWater.material.map) { pondT += dt; pondWater.material.map.offset.set(Math.sin(pondT * 0.21) * 0.03, pondT * 0.012); } if (sproutView) sproutView.update(dt); if (flyCam) flyCam.update(dt); render(); }
+  try { tickClock(dt); step(dt); gfx.frame(dt, stats.fps); if (pondWater && pondWater.material.map) { pondT += dt; pondWater.material.map.offset.set(Math.sin(pondT * 0.21) * 0.03, pondT * 0.012); } if (sproutView) sproutView.update(dt); if (flyCam) flyCam.update(dt); if (!(profile && profile.isOpen())) render(); }
   catch (e) { if (now - loopErr.last > 5000) loopErr.n = 0; loopErr.n++; loopErr.last = now; if (loopErr.n === 1 || loopErr.n % 300 === 0) reportError('Island animation', e, { quiet: loopErr.n > 1 });
     if (loopErr.n === 30 && !loopErr.degraded) { loopErr.degraded = true; try { setQuality('low'); notify('Switched to light mode to keep the island running.'); } catch (er) {} } }
   frames++; if (now - fpsT > 500) { stats.fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; hudText(); } }

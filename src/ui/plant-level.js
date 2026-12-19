@@ -125,10 +125,15 @@ const CSS = `
 #pl .pl-title{position:absolute;top:calc(8px + env(safe-area-inset-top));left:0;right:0;text-align:center;display:none;pointer-events:none;white-space:nowrap;
   font-size:44px;font-weight:900;letter-spacing:.5px;color:#fffaf2;text-shadow:0 1px 0 #efe4d6,0 2px 0 #e6d8c6,0 3px 0 #dccbb6,0 4px 0 #d2bfa8,0 8px 16px rgba(90,60,30,.35)}
 #pl.focus .pl-title{display:block;animation:plbub .5s cubic-bezier(.2,1.6,.4,1) both}
-#pl.focus .pl-steps{top:calc(68px + env(safe-area-inset-top))}
+#pl.focus .pl-steps{top:calc(68px + env(safe-area-inset-top))}#pl.focus .pl-exit{top:calc(14px + env(safe-area-inset-top));padding:9px 13px}#pl.focus .pl-exit span{display:none}
 #pl.focus .pl-can{top:calc(118px + env(safe-area-inset-top))}
 #pl .pl-zoom{position:absolute;right:calc(12px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:none;flex-direction:column;align-items:center;gap:12px;pointer-events:auto}
-#pl.focus .pl-zoom{display:flex}
+#pl.focus .pl-zoom,#pl.scout .pl-zoom{display:flex}
+#pl .pl-zb.fly{display:none;font-size:22px}#pl.scout .pl-zb.fly{display:flex;align-items:center;justify-content:center}#pl.scout .pl-zb.sm[data-z=lock],#pl.scout .pl-zlt{display:none}
+#pl .pl-exit{position:absolute;left:calc(12px + env(safe-area-inset-left));top:calc(60px + env(safe-area-inset-top));pointer-events:auto;border:2px solid #fff;border-radius:999px;padding:9px 15px;background:rgba(59,51,85,.72);color:#fff;font:900 14px Nunito,system-ui,sans-serif;box-shadow:0 4px 14px rgba(40,30,70,.25);cursor:pointer;z-index:3}
+#pl .pl-scouthint{position:absolute;left:50%;top:calc(112px + env(safe-area-inset-top));transform:translateX(-50%);display:none;background:rgba(255,255,255,.85);border-radius:999px;padding:6px 14px;font:800 12.5px Nunito,sans-serif;white-space:nowrap;pointer-events:none}
+#pl.scout .pl-scouthint{display:block}
+body.fly-on #pl{display:none}
 #pl .pl-zb{width:58px;height:58px;border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#fffdf8,#f1e9dc);color:#6d6a6a;font:inherit;font-size:36px;font-weight:700;line-height:1;
   box-shadow:0 6px 14px rgba(70,50,30,.28),inset 0 -3px 0 rgba(150,120,90,.18);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;touch-action:manipulation}
 #pl .pl-zb:active{transform:scale(.92)}
@@ -146,7 +151,7 @@ const CSS = `
 #pl .pl-tool.done{opacity:.8}
 #pl .pl-tool.done::after{content:'✓';position:absolute;right:-2px;top:-2px;width:22px;height:22px;border-radius:50%;background:#8fe14b;color:#fff;font-size:14px;font-weight:900;line-height:22px;text-align:center}
 @media (max-width:640px){#pl .pl-title{font-size:36px}#pl.focus .pl-steps{top:calc(58px + env(safe-area-inset-top))}#pl .pl-tool{width:58px;height:58px}#pl .pl-zb{width:52px;height:52px;font-size:32px}#pl .pl-zb.sm{width:46px;height:46px;font-size:20px}}
-body.pl-on #menuBtn,body.pl-on #recenterBtn,body.pl-on #houseBtn,body.pl-on #sproutViewBtn,body.pl-on #hint,body.pl-on #sgBtn,body.pl-on #sgPanel,body.pl-on .fps-chip{visibility:hidden!important}
+body.pl-on #sproutViewModes,body.pl-on #sproutViewHud,body.pl-on #sproutViewRow,body.pl-on #sproutViewActs,body.pl-on #sproutViewChips,body.pl-on #sproutEmote,body.pl-on #levelHint,body.pl-on #sgProf,body.pl-on #exp,body.pl-on #flyBtn,body.pl-on #menuBtn,body.pl-on #recenterBtn,body.pl-on #houseBtn,body.pl-on #sproutViewBtn,body.pl-on #hint,body.pl-on #sgBtn,body.pl-on #sgPanel,body.pl-on .fps-chip{visibility:hidden!important}
 @media (max-width:640px){#pl .pl-steps span{padding:5px 8px;font-size:12px}#pl h3{font-size:19px}#pl .pl-can{top:calc(56px + env(safe-area-inset-top));width:78px}#pl .pl-can .tank{height:78px}}
 @media (prefers-reduced-motion:reduce){#pl .pl-ring{animation:none}}
 `;
@@ -164,14 +169,14 @@ const TOOL_CLOUD = `<svg viewBox="0 0 100 100"><defs><linearGradient id="plcg" x
 
 // ------------------------------------------------------------------ the level
 export function createPlantLevel(ctx) {
-  const { scene, camera, renderer, controls, getIsland, getClouds, hitCloud, game, garden, homeFrame, applyPose, notify = () => {}, onDone = () => {} } = ctx;
+  const { scene, camera, renderer, controls, getIsland, getClouds, hitCloud, game, garden, homeFrame, applyPose, notify = () => {}, onDone = () => {}, onStart = () => {}, getFly = () => null } = ctx;
   const sfx = createSfx();
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const root = document.createElement('div'); root.id = 'pl'; root.hidden = true;
-  root.innerHTML = `<div class="pl-touch off"></div><div class="pl-steps"></div><div class="pl-ring"></div><div class="pl-packet"><img alt=""></div>
+  root.innerHTML = `<div class="pl-touch off"></div><button class="pl-exit" type="button" aria-label="Exit planting">✕<span> Exit planting</span></button><div class="pl-scouthint">Drag to look around · pinch or +/− to zoom · tap grass to dig</div><div class="pl-steps"></div><div class="pl-ring"></div><div class="pl-packet"><img alt=""></div>
     <div class="pl-can"><div class="tank"><i></i></div><div style="margin-top:4px">Cloud water</div></div><div class="pl-shovel">${SHOVEL_SVG}</div><div class="pl-toast"></div>
     <div class="pl-title" aria-hidden="true">Sprouting</div>
-    <div class="pl-zoom"><button class="pl-zb" data-z="in" aria-label="Zoom in">+</button><button class="pl-zb" data-z="out" aria-label="Zoom out">−</button>
+    <div class="pl-zoom"><button class="pl-zb fly" data-z="fly" aria-label="Fly around to find a spot">✈️</button><button class="pl-zb" data-z="in" aria-label="Zoom in">+</button><button class="pl-zb" data-z="out" aria-label="Zoom out">−</button>
       <button class="pl-zb sm" data-z="lock" aria-label="Unlock the camera">🔒</button><div class="pl-zl pl-zlt">Locked</div></div>
     <div class="pl-tools"><button class="pl-tool" data-t="dig" aria-label="Shovel">${TOOL_SHOVEL}</button><button class="pl-tool" data-t="shake" aria-label="Seed packet">${TOOL_PACKET}</button><button class="pl-tool" data-t="water" aria-label="Rain cloud: touch and hold">${TOOL_CLOUD}</button></div>
     <div class="pl-card hide"></div>`;
@@ -288,7 +293,29 @@ export function createPlantLevel(ctx) {
     else { const t = controls.target, d = camera.position.clone().sub(t); const len = THREE.MathUtils.clamp(d.length() * f, 0.6, 40); applyPose(t.clone().add(d.setLength(len)), t.clone()); }
   }
   zoomEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !L) return; sfx.unlock();
+    if (b.dataset.z === 'fly') { const f = getFly(); if (f && scouting()) { camTw = null; f.enter(); } return; }
+    if (scouting()) { scoutZoom(b.dataset.z === 'in' ? 1 : -1); return; }
     if (b.dataset.z === 'in') zoom(1); else if (b.dataset.z === 'out') zoom(-1); else setLock(!FX.locked); });
+  root.querySelector('.pl-exit').addEventListener('click', () => { if (L && !L.cut) end(false); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && L && !L.cut && !document.body.classList.contains('fly-on')) end(false); });
+
+  // ---------------------------------------------------------------- choosing a spot: look around, zoom in on a patch of grass, or fly
+  const scouting = () => !!(L && L.step === 'dig' && !L.strokes && !FX.on);
+  function syncScout() { root.classList.toggle('scout', scouting()); }
+  function orbit(dx, dy) {
+    const t = controls.target, off = camera.position.clone().sub(t), sph = new THREE.Spherical().setFromVector3(off);
+    sph.theta -= dx * 0.006; sph.phi = THREE.MathUtils.clamp(sph.phi - dy * 0.005, 0.25, 1.45);
+    applyPose(t.clone().add(new THREE.Vector3().setFromSpherical(sph)), t.clone());
+  }
+  function scoutZoom(dir, at = null) {
+    camTw = null; const t = controls.target.clone(), off = camera.position.clone().sub(t);
+    const h = hitIsland(at || { clientX: innerWidth / 2, clientY: innerHeight * 0.45 });
+    const f = dir > 0 ? 0.72 : 1.38, len = THREE.MathUtils.clamp(off.length() * f, 0.45, 30);
+    const nt = dir > 0 && h ? t.lerp(h.world, 0.45) : t;
+    applyPose(nt.clone().add(off.setLength(len)), nt);
+  }
+  const touches = new Map(); let pinch0 = 0;
+  root.querySelector('.pl-touch').addEventListener('wheel', (e) => { if (!scouting()) return; e.preventDefault(); scoutZoom(e.deltaY < 0 ? 1 : -1, e); }, { passive: false });
   function syncTools(cur) { const order = ['dig', 'shake', 'water'], i = order.indexOf(cur);
     toolsEl.querySelectorAll('.pl-tool').forEach((b) => { const j = order.indexOf(b.dataset.t); b.classList.toggle('on', j === i); b.classList.toggle('done', i >= 0 ? j < i : cur === 'done'); b.classList.toggle('act', b.dataset.t === 'water' && cur === 'water'); }); }
   // the rain cloud tool: touch and hold it to draw cloud water, and again once full to rain on the seed
@@ -297,7 +324,7 @@ export function createPlantLevel(ctx) {
     if (!L || L.step !== 'water' || L.cut) { if (L && L.step === 'dig') say('Tap your hole to dig'); return; }
     e.preventDefault(); sfx.unlock(); cloudTool.setPointerCapture && cloudTool.setPointerCapture(e.pointerId);
     const r = cloudTool.getBoundingClientRect(); ptr = { id: e.pointerId, x: r.left + r.width / 2, y: r.top + r.height * 0.4, sx: e.clientX, t: performance.now() };
-    if (L.water < 1) { L.sucking = true; L.cloudPt = null; sfx.suckStart(); } else if (L.watered < 1) { L.pouring = true; sfx.pour(); }
+    if (L.water < 1) { L.sucking = true; L.cloudPt = null; sfx.suckStart(); } else if (L.watered < 1) { L.pouring = true; sfx.pour(); rainAt(L.hole, true); }
   });
   cloudTool.addEventListener('pointerup', (e) => onUp(e)); cloudTool.addEventListener('pointercancel', (e) => onUp(e));
   toolsEl.addEventListener('click', (e) => { const b = e.target.closest('.pl-tool'); if (!b || !L || b.dataset.t === 'water') return;
@@ -392,7 +419,11 @@ export function createPlantLevel(ctx) {
   }
   function onDown(e) {
     if (!L) return; sfx.unlock(); touch.setPointerCapture && touch.setPointerCapture(e.pointerId);
-    ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, t: performance.now() };
+    ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), drag: false };
+    if (scouting()) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); ptr.drag = true; } return; }
+    digDown(e);
+  }
+  function digDown(e) {
     if (L.step === 'dig') {
       const h = hitIsland(e);
       if (!L.hole || !L.strokes) {
@@ -404,18 +435,30 @@ export function createPlantLevel(ctx) {
       if (h && Math.hypot(h.lp.x - L.hole.x, h.lp.z - L.hole.z) < 0.35) digStroke(); else say('Dig at your hole');
     } else if (L.step === 'water') {
       if (L.water < 1) { if (cloudAt(e) != null) { L.sucking = true; sfx.suckStart(); } else say('Touch the clouds'); }
-      else { const h = hitIsland(e); if (h && L.hole && Math.hypot(h.lp.x - L.hole.x, h.lp.z - L.hole.z) < 0.45) { L.pouring = true; sfx.pour(); } else say('Tap your planted seed'); }
+      else { const h = hitIsland(e); if (h) { rainAt(h.lp); L.pouring = true; sfx.pour(); if (!nearSeed()) say('Rain on your planted seed'); } else say('Tap your planted seed'); }
     }
   }
   function onMove(e) {
     shovel.style.transform = `translate(${e.clientX - 18}px, ${e.clientY - 78}px)`;
     if (!L || !ptr || ptr.id !== e.pointerId) { if (L && L.step === 'shake') movePacket(e, false); return; }
+    if (scouting() && touches.has(e.pointerId)) {
+      const pv = touches.get(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size >= 2) { const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0 && Math.abs(d - pinch0) > 24) { scoutZoom(d > pinch0 ? 1 : -1, { clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }); pinch0 = d; } return; }
+      if (!ptr.drag && Math.hypot(e.clientX - ptr.sx, e.clientY - ptr.sy) > 9) ptr.drag = true;
+      if (ptr.drag) { camTw = null; orbit(e.clientX - pv.x, e.clientY - pv.y); }
+      ptr.x = e.clientX; ptr.y = e.clientY; return;
+    }
     ptr.x = e.clientX; ptr.y = e.clientY;
+    if (L.step === 'water' && L.pouring && rain.on && !rain.tool) { const h = hitIsland(e); if (h) rainAt(h.lp); }
     if (L.step === 'shake') movePacket(e, true);
     if (L.step === 'water' && L.sucking && cloudAt(e) == null) { L.sucking = false; sfx.suckStop(); }
     if (L.step === 'water' && !L.sucking && L.water < 1 && cloudAt(e) != null) { L.sucking = true; sfx.suckStart(); }
   }
-  function onUp(e) { if (ptr && ptr.id === e.pointerId) ptr = null; if (L) { if (L.sucking) { L.sucking = false; sfx.suckStop(); } L.pouring = false; } }
+  function onUp(e) {
+    if (L && scouting() && touches.has(e.pointerId)) { const was = ptr; touches.delete(e.pointerId); if (touches.size < 2) pinch0 = 0;
+      if (was && was.id === e.pointerId && !was.drag && performance.now() - was.t < 600 && !touches.size) digDown(e); if (ptr && ptr.id === e.pointerId) ptr = null; return; }
+    touches.delete(e.pointerId);
+    if (ptr && ptr.id === e.pointerId) ptr = null; if (L) { if (L.sucking) { L.sucking = false; sfx.suckStop(); } L.pouring = false; rainOff(); } }
   touch.addEventListener('pointerdown', onDown); touch.addEventListener('pointermove', onMove);
   touch.addEventListener('pointerup', onUp); touch.addEventListener('pointercancel', onUp);
   // keep the shovel at the pointer even when it moves over the card
@@ -453,9 +496,27 @@ export function createPlantLevel(ctx) {
     a.onfinish = () => d.remove();
   }
 
+  // ---------------------------------------------------------------- the little rain cloud that appears above the spot being watered
+  const rainCloud = new THREE.Group(); rainCloud.visible = false; grp.add(rainCloud);
+  { const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#cfe6ff', emissiveIntensity: 0.25, transparent: true });
+    for (const [x, y, z, r] of [[0, 0, 0, 0.07], [0.065, -0.01, 0.01, 0.05], [-0.065, -0.012, 0, 0.052], [0.02, 0.035, -0.01, 0.05], [-0.025, 0.02, 0.03, 0.045], [0.03, -0.015, -0.04, 0.045]]) { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), m); s.position.set(x, y, z); s.scale.y = 0.8; rainCloud.add(s); }
+    rainCloud.userData.mat = m; }
+  const rain = { on: false, tool: false, x: 0, y: 0, z: 0, k: 0 };
+  function rainAt(lp, tool = false) { rain.on = true; rain.tool = tool; rain.x = lp.x; rain.z = lp.z; rain.y = (lp.y != null ? lp.y : L.hole.y) + 0.42; if (!rainCloud.visible) { rainCloud.visible = true; rain.k = 0; rainCloud.position.set(rain.x, rain.y - 0.12, rain.z); } }
+  function rainOff() { rain.on = false; rain.tool = false; }
+  const nearSeed = () => !!(L && L.hole && (rain.tool || !rain.on || Math.hypot(rain.x - L.hole.x, rain.z - L.hole.z) < 0.45));
+  function updateRain(dt) {
+    if (!rainCloud.visible) return;
+    rain.k = THREE.MathUtils.clamp(rain.k + (rain.on ? dt * 4 : -dt * 2.5), 0, 1);
+    rainCloud.position.lerp(new THREE.Vector3(rain.x, rain.y + Math.sin(performance.now() / 300) * 0.01, rain.z), 1 - Math.exp(-dt * 10));
+    rainCloud.scale.setScalar(0.2 + 0.8 * ease(rain.k)); rainCloud.userData.mat.opacity = Math.min(1, rain.k * 1.5);
+    if (!rain.on && rain.k <= 0) rainCloud.visible = false;
+  }
+
   // ---------------------------------------------------------------- per frame
   let dropT = 0, jigT = 0;
   function update(dt) {
+    syncScout();
     if (FX.on) { const ch = card.classList.contains('hide') ? 0 : card.offsetHeight; toolsEl.style.bottom = (ch ? ch + 30 : 24) + 'px'; }
     dt *= window.__plTimeScale || 1;   // tests on a 1 fps software renderer speed the level up
     if (camTw) { camTw.t = (performance.now() - camTw.start) / 1000; const e = ease(clamp01(camTw.t / camTw.dur));
@@ -488,13 +549,17 @@ export function createPlantLevel(ctx) {
           card.querySelector('.pl-say').textContent = 'Now touch and hold your planted seed, or the rain cloud, to water it.'; bar(0); if (FX.on) { if (FX.locked) focusCam(1.0); } else camTo(holeWorld(0.05), 0.62, 1.1); }
       }
       if (L.pouring && L.water >= 1 && L.watered < 1) {
+        const rx = rain.on ? rain.x : L.hole.x, rz = rain.on ? rain.z : L.hole.z, ry = rain.on ? rain.y : L.hole.y;
+        spawnFx(3, { x: rx, y: ry + 0.3, z: rz, spread: 0.05, vy: -0.3, g: 2.2, s: 0.007, life: 0.8, color: ['#8fd8ff', '#bfe9ff', '#5aa9f0'] });
+      }
+      if (L.pouring && L.water >= 1 && L.watered < 1 && nearSeed()) {
         L.watered = Math.min(1, L.watered + dt / 1.8); bar(L.watered); $('.pl-can .tank i').style.height = ((1 - L.watered) * 100) + '%';
-        spawnFx(3, { x: L.hole.x, y: L.hole.y + 0.32, z: L.hole.z, spread: 0.04, vy: -0.3, g: 2.2, s: 0.007, life: 0.8, color: ['#8fd8ff', '#bfe9ff', '#5aa9f0'] });
         fillMat.color.lerpColors(new THREE.Color('#6b4a2b'), new THREE.Color('#3e2a18'), L.watered);
         if (L.watered >= 1) { L.pouring = false; setTouch(false); can.style.display = 'none'; card.classList.add('hide'); say('Planted!', 1200); later(900, cutscene); }
       }
     }
     if (L.cut) cutUpdate(dt);
+    updateRain(dt);
     updateClods(dt); updateFx(dt);
   }
 
@@ -596,6 +661,7 @@ export function createPlantLevel(ctx) {
     if (L) return true;
     if (garden.list.length >= garden.max) { notify('The garden is full (3 Sprouts).', 'Release one to make room.'); return false; }
     L = { step: null, dig: 0, strokes: 0, hole: null, intro };
+    try { onStart(); } catch (e) {}
     root.hidden = false; stepsEl.style.opacity = '1'; document.body.classList.add('pl-on'); controls.enabled = false;
     clearHole(); fill.visible = false; fillMat.color.set('#6b4a2b'); grp.visible = true;
     if (!grp.parent) getIsland().add(grp);
@@ -604,7 +670,8 @@ export function createPlantLevel(ctx) {
   }
   function end(ok, sp) {
     timers.forEach(clearTimeout); timers = []; sfx.suckStop();
-    const was = L; FX.on = false; FX.locked = true; syncFocus(); L = null; ptr = null;
+    const was = L; FX.on = false; FX.locked = true; syncFocus(); L = null; ptr = null; touches.clear(); rainOff(); rainCloud.visible = false; root.classList.remove('scout');
+    { const f = getFly(); if (f && f.active()) f.exit(); }
     root.hidden = true; card.classList.add('hide'); setTouch(false); shovel.style.display = packet.style.display = can.style.display = ring.style.display = 'none';
     toast.classList.remove('on'); document.body.classList.remove('pl-on');
     if (was && was.seedMesh) { grp.remove(was.seedMesh); was.seedMesh.geometry.dispose(); was.seedMesh.material.dispose(); }
@@ -619,5 +686,5 @@ export function createPlantLevel(ctx) {
   function _probe(x, y) { const h = hitIsland({ clientX: x, clientY: y }); return h ? { grass: h.grass, ok: h.grass && goodSpot(h.lp), x: h.lp.x, z: h.lp.z } : null; }
   function _screenOf(x, z) { const isl = getIsland(); const top = isl.localToWorld(new THREE.Vector3(x, 3, z)), bot = isl.localToWorld(new THREE.Vector3(x, -3, z));
     const r = new THREE.Raycaster(top, bot.clone().sub(top).normalize()); const h = r.intersectObject(isl, true).find((q) => !grp.getObjectById(q.object.id)); return h ? project(h.point) : null; }
-  return { start, end: () => L && end(false), update, active: () => !!L, step: () => (L ? L.step : null), _L: () => L, focus: () => ({ on: FX.on, locked: FX.locked, k: FX.k }), setLock, zoom, _screenOf, _probe, sfx };
+  return { start, end: () => L && end(false), update, active: () => !!L, scouting, rain: () => ({ ...rain, visible: rainCloud.visible }), scoutZoom, orbit, step: () => (L ? L.step : null), _L: () => L, focus: () => ({ on: FX.on, locked: FX.locked, k: FX.k }), setLock, zoom, _screenOf, _probe, sfx };
 }

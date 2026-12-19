@@ -15,7 +15,10 @@ export const DEW_PER_COIN = 10;   // the Shop's exchange rate
 
 export function ensureEco(st) {
   if (st.coins == null) st.coins = 15;
-  if (!st.gear) st.gear = { hat: null, charm: null, boots: null };
+  if (!st.gear) st.gear = {};
+  for (const s in SLOTS) if (!(s in st.gear)) st.gear[s] = null;
+  if (!st.skills) st.skills = {};
+  if (!st.look) st.look = {};
   if (!Array.isArray(st.owned)) st.owned = [];
   if (!Array.isArray(st.log)) st.log = [];
   if (!st.count) st.count = {};
@@ -25,11 +28,30 @@ export function ensureEco(st) {
 }
 
 // ---------------------------------------------------------------- gear
-export const SLOTS = { hat: { name: 'Hat', icon: '🎩' }, charm: { name: 'Charm', icon: '📿' }, boots: { name: 'Boots', icon: '👢' } };
+// Slots, in the order the profile shows them. hat/eyes/body/hand/shield are worn on the Sprout (see wear.js).
+export const SLOTS = {
+  hat: { name: 'Hat', icon: '🎩' }, eyes: { name: 'Glasses', icon: '👓' }, body: { name: 'Armour', icon: '🦺' }, hand: { name: 'Weapon', icon: '🗡️' },
+  shield: { name: 'Shield', icon: '🛡️' }, charm: { name: 'Charm', icon: '📿' }, boots: { name: 'Boots', icon: '👢' },
+};
 export const GEAR = {
+  straw:     { slot: 'hat', name: 'Straw Hat', icon: '👒', cost: 15, hp: 5, desc: '+5 max health' },
   leafcap:   { slot: 'hat', name: 'Leaf Cap', icon: '🍃', cost: 20, hp: 10, desc: '+10 max health' },
   acornhelm: { slot: 'hat', name: 'Acorn Helm', icon: '🌰', cost: 55, hp: 20, guard: 0.1, desc: '+20 max health, takes 10% less damage' },
+  wizard:    { slot: 'hat', name: 'Star Wizard Hat', icon: '🧙', cost: 75, power: 0.05, ability: 0.3, desc: '+5% power, abilities 30% stronger' },
+  knight:    { slot: 'hat', name: 'Knight Helmet', icon: '⛑️', cost: 85, hp: 15, guard: 0.15, desc: '+15 max health, takes 15% less damage' },
   crown:     { slot: 'hat', name: 'Crystal Crown', icon: '👑', cost: 0, find: true, hp: 30, guard: 0.2, power: 0.1, desc: '+30 health, 20% less damage, +10% power (only found in chests)' },
+  round:     { slot: 'eyes', name: 'Round Specs', icon: '👓', cost: 20, ability: 0.15, desc: 'abilities 15% stronger' },
+  shades:    { slot: 'eyes', name: 'Cool Shades', icon: '🕶️', cost: 30, speed: 0.05, power: 0.05, desc: '+5% speed, +5% power' },
+  goggles:   { slot: 'eyes', name: 'Storm Goggles', icon: '🥽', cost: 55, power: 0.1, guard: 0.05, desc: '+10% power, 5% less damage' },
+  vest:      { slot: 'body', name: 'Leaf Vest', icon: '🦺', cost: 30, hp: 10, guard: 0.05, desc: '+10 max health, 5% less damage' },
+  cape:      { slot: 'body', name: 'Cloud Cape', icon: '🧣', cost: 70, speed: 0.1, ability: 0.2, desc: '+10% speed, abilities 20% stronger' },
+  armor:     { slot: 'body', name: 'Bark Armour', icon: '🪵', cost: 95, hp: 20, guard: 0.15, desc: '+20 max health, 15% less damage' },
+  sword:     { slot: 'hand', name: 'Twig Sword', icon: '🗡️', cost: 40, power: 0.15, desc: '+15% talent power' },
+  hammer:    { slot: 'hand', name: 'Pebble Hammer', icon: '🔨', cost: 60, power: 0.22, speed: -0.05, desc: '+22% power, 5% slower' },
+  wand:      { slot: 'hand', name: 'Spark Wand', icon: '🪄', cost: 65, power: 0.05, ability: 0.3, desc: '+5% power, abilities 30% stronger' },
+  leafshield:  { slot: 'shield', name: 'Leaf Shield', icon: '🍀', cost: 25, hp: 5, guard: 0.08, desc: '+5 health, 8% less damage' },
+  shellshield: { slot: 'shield', name: 'Shell Shield', icon: '🐚', cost: 45, guard: 0.15, desc: 'takes 15% less damage' },
+  mirror:      { slot: 'shield', name: 'Moon Mirror', icon: '🪞', cost: 85, guard: 0.12, ability: 0.2, desc: '12% less damage, abilities 20% stronger' },
   spark:     { slot: 'charm', name: 'Spark Charm', icon: '✴️', cost: 35, power: 0.15, desc: '+15% talent power' },
   locket:    { slot: 'charm', name: 'Moon Locket', icon: '🌙', cost: 60, regen: 1.5, desc: 'heals 1.5 health a second when no foe is near' },
   amulet:    { slot: 'charm', name: 'Storm Amulet', icon: '🌀', cost: 90, power: 0.1, ability: 0.5, desc: '+10% power, abilities 50% stronger' },
@@ -37,10 +59,26 @@ export const GEAR = {
   slippers:  { slot: 'boots', name: 'Cloud Slippers', icon: '☁️', cost: 70, speed: 0.2, wade: true, desc: '+20% speed, no slowdown in rivers' },
   treads:    { slot: 'boots', name: 'Frost Treads', icon: '❄️', cost: 65, speed: 0.05, warm: true, desc: '+5% speed, the cold no longer drains energy' },
 };
+
+// ---------------------------------------------------------------- skills (learned with skill points: one per level, more for coins)
+export const SKILLS = {
+  might:  { name: 'Might', icon: '💪', max: 5, per: { power: 0.06 }, desc: '+6% power a level' },
+  shell:  { name: 'Shell', icon: '🛡️', max: 5, per: { guard: 0.05 }, desc: '5% less damage a level' },
+  swift:  { name: 'Swift', icon: '💨', max: 5, per: { speed: 0.05 }, desc: '+5% speed a level' },
+  spirit: { name: 'Spirit', icon: '🔮', max: 5, per: { ability: 0.2 }, desc: 'abilities 20% stronger a level' },
+};
+export const skillLvl = (st, id) => (st && st.skills && st.skills[id]) || 0;
+export const skillSpent = (st) => Object.keys(SKILLS).reduce((n, k) => n + skillLvl(st, k), 0);
+export const skillPoints = (st) => Math.max(0, (st.level - 1) + (st.spBought || 0) - skillSpent(st));
+export const pointCost = (st) => 40 + 20 * (st.spBought || 0);
+export function learnSkill(st, id) { const S = SKILLS[id]; ensureEco(st); if (!S || skillLvl(st, id) >= S.max || skillPoints(st) < 1) return false; st.skills[id] = skillLvl(st, id) + 1; return true; }
+
 export function gearBonus(st) {
   const b = { hp: 0, guard: 0, power: 0, speed: 0, regen: 0, ability: 0, wade: false, warm: false };
   if (!st || !st.gear) return b;
   for (const s in st.gear) { const g = GEAR[st.gear[s]]; if (!g) continue; for (const k in b) { if (typeof b[k] === 'boolean') b[k] = b[k] || !!g[k]; else b[k] += g[k] || 0; } }
+  for (const id in SKILLS) { const l = skillLvl(st, id); if (!l) continue; for (const k in SKILLS[id].per) b[k] += SKILLS[id].per[k] * l; }
+  b.guard = Math.min(0.6, b.guard);
   return b;
 }
 export function equip(st, id) { const g = GEAR[id]; if (!g || !st.owned.includes(id)) return false; st.gear[g.slot] = st.gear[g.slot] === id ? null : id; return true; }
