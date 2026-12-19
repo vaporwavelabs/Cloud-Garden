@@ -157,6 +157,21 @@ const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72
 const LIFT = { x: pathX(0), z: 0 };
 
 
+const CSS3 = `
+#exp .exp-dmg{position:absolute;left:0;top:0;z-index:5;font-weight:900;font-size:21px;line-height:1;color:#fff;white-space:nowrap;text-align:center;pointer-events:none;will-change:transform,opacity;
+  text-shadow:0 2px 0 #2b2140,2px 0 0 #2b2140,-2px 0 0 #2b2140,0 -2px 0 #2b2140,1.5px 1.5px 0 #2b2140,-1.5px 1.5px 0 #2b2140,1.5px -1.5px 0 #2b2140,-1.5px -1.5px 0 #2b2140,0 4px 8px rgba(0,0,0,.35)}
+#exp .exp-dmg.y{color:#ffd83d;font-size:26px}
+#exp .exp-dmg.r{color:#ff3b3b;font-size:32px}
+#exp .exp-dmg.m{color:#bfe9ff;font-size:16px}
+#exp .exp-dmg.g{font-size:20px}
+#exp .exp-dmg i{display:block;font-style:normal;font-size:10px;letter-spacing:.06em;text-transform:uppercase;margin-top:1px}
+#exp .exp-tac{position:absolute;left:calc(22px + env(safe-area-inset-left));bottom:calc(172px + env(safe-area-inset-bottom));display:none;flex-direction:column;gap:7px;pointer-events:auto}
+#exp.play .exp-tac.on{display:flex}
+#exp .exp-tac button{width:54px;height:54px;border-radius:50%;border:3px solid rgba(255,255,255,.9);background:rgba(255,255,255,.72);font:inherit;cursor:pointer;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(40,30,80,.2);color:#3b3355}
+#exp .exp-tac button b{font-size:20px;line-height:1}#exp .exp-tac button small{font-size:8.5px;font-weight:900;margin-top:1px}
+#exp .exp-tac button.on{background:linear-gradient(135deg,#ffe08a,#ff9bd2);border-color:#fff;box-shadow:0 0 0 3px rgba(255,155,210,.45),0 6px 14px rgba(120,60,140,.3)}
+#exp .exp-mem .tac{font-size:10px;font-weight:900;color:#a0368a}
+`;
 const CSS2 = `
 #exp .exp-team{display:flex;gap:5px;padding:5px;pointer-events:auto;flex-wrap:nowrap;flex:1;min-width:0;max-width:560px}
 #exp .exp-mem{flex:1;min-width:0;padding:5px 8px;border-radius:14px;background:rgba(255,255,255,.55);cursor:pointer;border:2px solid transparent}
@@ -211,13 +226,13 @@ const CSS2 = `
 `;
 
 export function createExplore({ game, garden, notify = () => {}, onStart = () => {}, onEnd = () => {} }) {
-  const st0 = document.createElement('style'); st0.textContent = CSS + CSS2; document.head.appendChild(st0);
+  const st0 = document.createElement('style'); st0.textContent = CSS + CSS2 + CSS3; document.head.appendChild(st0);
   const ui = document.createElement('div'); ui.id = 'exp';
   ui.innerHTML = `<canvas class="exp-gl"></canvas>
     <div class="exp-map"><h2>The Lowlands</h2><div class="sub"></div><div class="exp-stage">${MAP_SVG}</div><div class="exp-info exp-glass"></div></div>
     <div class="exp-hud">
       <div class="exp-top"><div class="exp-team exp-glass"></div><div class="exp-pack exp-glass">🎒 <span class="exp-pk">0</span><small>items</small></div></div>
-      <div class="exp-dir"></div><div class="exp-feed"></div><button class="exp-quit" type="button">Return to map</button><button class="exp-auto" type="button"></button><div class="exp-bubs"></div>
+      <div class="exp-dir"></div><div class="exp-feed"></div><button class="exp-quit" type="button">Return to map</button><button class="exp-auto" type="button"></button><div class="exp-tac"><button type="button" data-t="guard" title="Stick together (1)"><b>🛡️</b><small>TOGETHER</small></button><button type="button" data-t="focus" title="Focus the same foe (2)"><b>🎯</b><small>FOCUS</small></button><button type="button" data-t="flank" title="One distracts, the others hit from behind (3)"><b>🎭</b><small>FLANK</small></button></div><div class="exp-bubs"></div>
       <div class="exp-stick"><div class="exp-knob"></div></div>
       <div class="exp-acts"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-talk" type="button">💬 Talk</button><button class="exp-combo" type="button"><b></b><small></small></button><button class="exp-pow" type="button"><span class="ic">⚡</span><div class="cd"></div><small></small></button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button></div>
       <button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button>
@@ -416,7 +431,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       beam.position.y = 15; const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.08, 8, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.15;
       const cloud = new THREE.Group(); for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#dfefff', emissiveIntensity: 0.25 })); b.position.set((i - 3) * 0.75, Math.sin(i) * 0.25, (i % 2) * 0.5); b.scale.setScalar(0.7 + (i % 3) * 0.25); cloud.add(b); }
       cloud.position.y = 9; lift.add(beam, ring, cloud); lift.userData = { ring, cloud }; lift.position.set(LIFT.x, height(LIFT.x, LIFT.z), LIFT.z); scene.add(lift); }
-    E = { R, P, rnd, colliders, mists, lift, sun, team: [], lead: 0, geodes: [], foes: [], loot: [], fx: [], t: 0, kills: 0, chest: null, elder: null, phase: 'descend', dT: 0, near: false, done: false, cold: R.cold ? 1 : 0, comboCd: 0, help: null, npc: null, veil: 0, ledge: null, ride: null, ledgeAt: LEDGE };
+    E = { R, P, rnd, colliders, mists, lift, sun, team: [], lead: 0, geodes: [], foes: [], loot: [], fx: [], t: 0, kills: 0, chest: null, elder: null, phase: 'descend', dT: 0, near: false, done: false, cold: R.cold ? 1 : 0, comboCd: 0, help: null, npc: null, veil: 0, ledge: null, ride: null, ledgeAt: LEDGE, nums: [], heavy: [], tactic: 'guard', decoy: null, focus: null, decoyT: 0 };
     // foes and forage along the path: more and stronger the deeper you go
     const n = 7 + R.danger * 3;
     for (let i = 0; i < n; i++) { const t = (i + 0.6 + rnd() * 0.6) / (n + 0.8), z = -10 - t * (LEN - 24), x = pathX(z) + (rnd() - 0.5) * 10, type = R.foes[(rnd() * R.foes.length) | 0]; spawnFoe(type, x, z, 1 + t * 0.6 + (R.danger - 1) * 0.25); }
@@ -427,7 +442,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       box.position.y = 0.35; const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.375, 0.375, 1.1, 14, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: '#b07a45', roughness: 0.6 })); lid.rotation.z = Math.PI / 2; lid.position.y = 0.7;
       const band = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.12, 0.79), new THREE.MeshStandardMaterial({ color: '#ffd24d', metalness: 0.6, roughness: 0.3 })); band.position.y = 0.55;
       chest.add(box, lid, band); chest.traverse((m) => { m.castShadow = true; }); chest.position.set(x, height(x, z), z); chest.rotation.y = 0.3; scene.add(chest); E.chest = { obj: chest, lid, open: false, x, z }; colliders.push({ x, z, r: 0.7 }); }
-    E.team = crew.map((sp, i) => makeMember(sp, i)); makeNpc(); makeLedge(); spawnGeodes(); spawnQuestItems();
+    E.team = crew.map((sp, i) => makeMember(sp, i)); makeNpc(); makeLedge(); spawnGeodes(); spawnHeavy(); spawnQuestItems(); setTactic('guard', true);
   }
   function blocked(x, z, r = 0.4) { for (const c of E.colliders) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + r) ** 2) return true; return false; }
 
@@ -567,7 +582,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     E.blast = { x: cx, z: cz, t: 0, rad, col: L.ec, col2: P.ec };
     let hits = 0;
     for (const f of E.foes) { if (f.dead) continue; const d = Math.hypot(f.obj.position.x - cx, f.obj.position.z - cz); if (d > rad + f.r) continue; hits++;
-      f.hp -= power * (0.9 + Math.random() * 0.2); f.flash = 0.25; f.hb.visible = true; bolt(cx, cy + 1, cz, f.obj.position, C.fx === 'freeze' ? '#bff3ff' : L.ec);
+      hitFoe(f, power * (0.9 + Math.random() * 0.2), L, { strong: true, area: true }); f.hitBy.add(P); bolt(cx, cy + 1, cz, f.obj.position, C.fx === 'freeze' ? '#bff3ff' : L.ec);
       if (C.fx === 'freeze' || C.fx === 'root') f.frozen = 2 + lvl * 0.3; if (C.fx === 'push') { const k = new THREE.Vector3(f.obj.position.x - cx, 0, f.obj.position.z - cz).normalize().multiplyScalar(2.2); f.obj.position.add(k); }
       if (C.fx === 'burn') f.burn = 3; if (f.hp <= 0) killFoe(f, [L, P]); }
     if (C.fx === 'heal') for (const m of alive()) { m.st.health = Math.min(maxHealth(m.st), m.st.health + 12 + lvl * 3); burst(m.pos.x, m.pos.y + 0.8, m.pos.z, '#9cff9c', 6, 1); }
@@ -660,11 +675,12 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   comboBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); doCombo(); });
   powBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); const o = E && powOwner(); if (o) useAbil(o.m); });
   talkBtn.addEventListener('click', () => npcTalk());
+  $('.exp-tac').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) setTactic(b.dataset.t); });
   homeBtn.addEventListener('click', () => finish(true));
   teamEl.addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (!r || !E) return; const i = +r.dataset.i; if (E.team[i] && !E.team[i].out && i !== E.lead) { E.lead = i; say(lead(), 'cheer', '🫡', `🎮 You now steer ${lead().name}`); } });
   $('.exp-quit').addEventListener('click', () => { if (E && E.phase === 'play') { const q = $('.exp-quit'); if (q.dataset.sure) { finish(false, 'quit'); } else { q.dataset.sure = '1'; q.textContent = 'Tap again: leave, bags dropped'; setTimeout(() => { delete q.dataset.sure; q.textContent = 'Return to map'; }, 3000); } } });
   $('.exp-pack').addEventListener('click', () => { if (!E) return; toast(E.team.map((m) => `${m.name} ${bagUsed(m.st)}/${bagSlots(m.st)}`).join(' · '), 1800); });
-  addEventListener('keydown', (e) => { if (!active || !E || E.phase !== 'play') return; const k = e.key.toLowerCase(); keys.add(k); if (k === ' ') { e.preventDefault(); attack(lead()); } if (k === 'c') doCombo(); if (k === 'e') { const o = powOwner(); if (o) useAbil(o.m); } if (k === 't') npcTalk();
+  addEventListener('keydown', (e) => { if (!active || !E || E.phase !== 'play') return; const k = e.key.toLowerCase(); keys.add(k); if (k === ' ') { e.preventDefault(); attack(lead()); } if (k === 'c') doCombo(); if (k === 'e') { const o = powOwner(); if (o) useAbil(o.m); } if (k === 't') npcTalk(); if (k === '1') setTactic('guard'); if (k === '2') setTactic('focus'); if (k === '3') setTactic('flank');
     if (k === 'tab') { e.preventDefault(); const n = E.team.length; for (let j = 1; j <= n; j++) { const i = (E.lead + j) % n; if (!E.team[i].out) { E.lead = i; break; } } }
     if (k === 'enter' && E.near) finish(true); if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault(); e.stopImmediatePropagation(); }, true);
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -675,13 +691,115 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     m.atkCd = m === lead() ? 0.85 : 1.4; s.energy = Math.max(0, s.energy - 1.2); play(m, 'Cheer', { once: true, ts: 1.8 }); m.ringT = 0;
     const tired = s.energy < 5 ? 0.5 : 1, reach = 2.6, brave = 0.8 + m.knobs.brave * 0.4;
     let hit = 0; for (const f of E.foes) { if (f.dead) continue; const d = Math.hypot(f.obj.position.x - m.pos.x, f.obj.position.z - m.pos.z); if (d > reach + f.r) continue;
-      let dmg = m.el.power * (1 + 0.15 * (s.level - 1)) * (0.85 + Math.random() * 0.3) * tired * brave * (1 + m.gb.power);
+      const roll = Math.random(); let dmg = m.el.power * (1 + 0.15 * (s.level - 1)) * (0.85 + roll * 0.3) * tired * brave * (1 + m.gb.power);
       if (f.F.metal) { dmg *= 0.3; if (!E.metalHint) { E.metalHint = true; const zap = alive().find((o) => o.sp.vita === 'thunder'); say(m, 'scared', '😖', zap ? `🔩 Clink! Talents barely dent metal foes. ${zap.name} can call ⚡ lightning!` : '🔩 Clink! Metal foes shrug off talents. A Thunder Sprout\'s ⚡ lightning would crush them.', { cls: 'help' }); } }
-      f.hp -= dmg; f.flash = 0.18; hit++; f.hitBy = f.hitBy || new Set(); f.hitBy.add(m);
+      hitFoe(f, dmg, m, { roll }); hit++; if (m === lead() && (!E.focus || E.focus.dead || E.focus === f || dist2(E.focus.obj.position, m.pos) > 4)) E.focus = f;
       const k = new THREE.Vector3(f.obj.position.x - m.pos.x, 0, f.obj.position.z - m.pos.z).normalize().multiplyScalar(f.elder ? 0.6 : 1.3); f.obj.position.add(k); f.hb.visible = true;
       if (f.hp <= 0) killFoe(f, [...f.hitBy]); }
     burst(m.pos.x, m.pos.y + 0.6, m.pos.z, m.ec, 10, 3);
   }
+  // ---------------------------------------------------------------- hits: floating numbers (white normal, yellow strong, red critical)
+  // A hit from behind (the foe faces someone else) is stronger and far more likely to be critical: the heart of the flank tactic.
+  function behind(f, p) { const fx = Math.sin(f.obj.rotation.y), fz = Math.cos(f.obj.rotation.y), dx = p.x - f.obj.position.x, dz = p.z - f.obj.position.z, d = Math.hypot(dx, dz) || 1; return (fx * dx + fz * dz) / d < -0.3; }
+  function hitFoe(f, dmg, m, o = {}) {
+    if (f.dead) return 0; const back = !!m && !o.area && behind(f, m.pos), decoyed = !!(f.taunt && m && f.taunt.m !== m);
+    let kind = o.strong || back || (o.roll != null && o.roll > 0.8) ? 'y' : 'w';
+    const crit = 0.07 + (back ? 0.3 : 0) + (decoyed ? 0.08 : 0) + (m && m.gb.crit ? m.gb.crit : 0);
+    if (Math.random() < crit) { kind = 'r'; dmg *= 1.8; } else if (back) dmg *= 1.4;
+    f.hp -= dmg; f.flash = Math.max(f.flash, kind === 'r' ? 0.3 : 0.18); f.hb.visible = true;
+    if (m) { f.hitBy = f.hitBy || new Set(); f.hitBy.add(m); f.threat = f.threat || new Map(); f.threat.set(m, (f.threat.get(m) || 0) + dmg); if (back) bump(m.st, 'backhits'); if (kind === 'r') bump(m.st, 'crits');
+      if (back && !E.backHint) { E.backHint = true; feed(`🎭 ${m.name} struck from behind: extra damage!`, 'grow'); } }
+    dmgPop(f.obj.position, 1.35 * f.obj.scale.y, Math.max(1, Math.round(dmg)), kind, kind === 'r' ? (back ? 'crit · behind' : 'critical') : back ? 'behind' : '');
+    if (kind === 'r') burst(f.obj.position.x, f.obj.position.y + 0.8, f.obj.position.z, '#ff4a4a', 8, 3);
+    return dmg;
+  }
+  function dmgPop(p, up, text, kind = 'w', tag = '') {
+    if (!E) return; const el = document.createElement('div'); el.className = 'exp-dmg ' + kind; el.textContent = String(text); if (tag) { const i = document.createElement('i'); i.textContent = tag; el.appendChild(i); } bubsEl.appendChild(el);
+    E.nums.push({ el, x: p.x + (Math.random() - 0.5) * 0.4, y: (p.y || 0) + up, z: p.z, t: 0, life: kind === 'r' ? 1.25 : 0.95, dx: (Math.random() - 0.5) * 36 });
+    while (E.nums.length > 28) { const o = E.nums.shift(); o.el.remove(); }
+  }
+  function updNums(dt) {
+    for (let i = E.nums.length - 1; i >= 0; i--) { const n = E.nums[i]; n.t += dt; if (n.t > n.life) { n.el.remove(); E.nums.splice(i, 1); continue; }
+      proj.set(n.x, n.y + n.t * 1.2, n.z).project(camera); if (proj.z > 1) { n.el.style.opacity = '0'; continue; }
+      const k = n.t / n.life, pop = n.t < 0.1 ? 0.5 + n.t / 0.1 * 0.8 : Math.max(1, 1.3 - (n.t - 0.1) * 2);
+      n.el.style.transform = `translate(${(proj.x + 1) / 2 * innerWidth + n.dx * k}px,${(1 - proj.y) / 2 * innerHeight}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`; n.el.style.opacity = String(k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1); } }
+
+  // ---------------------------------------------------------------- team tactics (the RTS side): stick together, focus one foe, or distract and flank
+  const TACTICS = { guard: { icon: '🛡️', name: 'Stick together', tip: 'Friends guard each other' }, focus: { icon: '🎯', name: 'Focus', tip: 'Everyone hits the same foe' }, flank: { icon: '🎭', name: 'Distract & flank', tip: 'One distracts, the others sneak behind' } };
+  function setTactic(t, quiet = false, fromAuto = false) {
+    if (!E || !TACTICS[t]) return; if (fromAuto && E.tacByPlayer) return; if (!fromAuto && !quiet) E.tacByPlayer = true; const was = E.tactic; E.tactic = t; E.decoyT = 0; tacticTick(0);
+    const bar = $('.exp-tac'); bar.classList.toggle('on', E.team.length > 1); for (const b of bar.querySelectorAll('[data-t]')) b.classList.toggle('on', b.dataset.t === t);
+    if (quiet || was === t) return; const T = TACTICS[t];
+    if (t === 'flank' && E.decoy) { toast(`🎭 ${E.decoy.name} distracts, the others sneak behind`, 1800); say(E.decoy, 'funny', '😜', `🎭 ${E.decoy.name} will be the decoy. Hits from behind are stronger and crit more!`, { cls: 'combo' }); }
+    else toast(`${T.icon} ${T.name}: ${T.tip}`, 1500);
+    hudT = 0;
+  }
+  function tacTarget() { const L = lead(); if (!L || L.out) return null; if (E.focus && !E.focus.dead && dist2(E.focus.obj.position, L.pos) < 9) return E.focus; const n = nearestFoe(L.pos, 6.5); return n ? n.f : null; }
+  function flankSpot(f, m) { const fp = f.obj.position, fx = Math.sin(f.obj.rotation.y), fz = Math.cos(f.obj.rotation.y), rx = fz, rz = -fx, lat = (m.idx === 1 ? -0.7 : m.idx === 2 ? 0.7 : 0), back = f.r + 0.95;
+    let x = fp.x - fx * back + rx * lat, z = fp.z - fz * back + rz * lat;
+    // still in front of it? go round the side first instead of walking into its face
+    if (!behind(f, m.pos) && dist2(m.pos, fp) < 3.2) { const sgn = (m.pos.x - fp.x) * rx + (m.pos.z - fp.z) * rz >= 0 ? 1 : -1; x = fp.x + rx * sgn * (f.r + 1.6) - fx * 0.5; z = fp.z + rz * sgn * (f.r + 1.6) - fz * 0.5; }
+    return { x, z }; }
+  function taunt(m, f) { if ((m.tauntCd || 0) > 0 || f.dead) return; m.tauntCd = 3.2; f.taunt = { m, t: 4.2 }; m.emo = '😜'; m.emoT = 1.6; play(m, 'Cheer', { once: true, ts: 2 });
+    dmgPop(f.obj.position, 1.6 * f.obj.scale.y, '❗', 'g'); bump(m.st, 'taunts');
+    if (!f.taunted) { f.taunted = true; say(m, 'funny', '😜', `😜 ${m.name} waves and babbles at the ${f.F.name}: over here!`); } }
+  function tacticTick(dt) {
+    if (!E) return; for (const m of E.team) m.tauntCd = Math.max(0, (m.tauntCd || 0) - dt);
+    if (E.focus && E.focus.dead) E.focus = null;
+    E.decoyT -= dt; if (E.decoyT <= 0 || (E.decoy && E.decoy.out)) { E.decoyT = 1.5; const L = lead(), cand = alive().filter((m) => m !== L);
+      const score = (m) => m.knobs.brave + m.gb.guard * 2 + m.st.health / maxHealth(m.st) + (m === E.decoy ? 0.25 : 0);
+      E.decoy = cand.length ? cand.sort((a, b) => score(b) - score(a))[0] : null; }
+    // a ring on the ground shows the leader where to stand for a hit from behind
+    const f = E.tactic === 'flank' && E.decoy ? tacTarget() : null, L = lead();
+    if (!E.flankMark) { E.flankMark = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.46, 28), new THREE.MeshBasicMaterial({ color: '#ff9bd2', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })); E.flankMark.rotation.x = -Math.PI / 2; scene.add(E.flankMark); }
+    E.flankMark.visible = !!(f && L && E.decoy !== L && !E.auto);
+    if (E.flankMark.visible) { const sp = flankSpot(f, L); E.flankMark.position.set(sp.x, height(sp.x, sp.z) + 0.08, sp.z); E.flankMark.scale.setScalar(1 + Math.sin(E.t * 6) * 0.12); }
+    if (E.tactic !== 'guard' && E.team.length > 1 && !E.tacFoeHint && f) { E.tacFoeHint = true; feed(`🎭 Walk ${L.name} to the pink ring behind the foe`, 'grow'); }
+  }
+
+  // ---------------------------------------------------------------- heavy logs and boulders: too heavy for one Sprout, easy for two
+  function spawnHeavy() { const n = 1 + (E.R.danger >= 3 ? 1 : 0); let made = 0;
+    for (let tries = 0; tries < 14 && made < n; tries++) { const z = -18 - E.rnd() * (LEN * 0.62), side = E.rnd() < 0.5 ? -1 : 1, x = pathX(z) + side * (4.6 + E.rnd() * 1.4);
+      if (blocked(x, z, 1.8) || E.heavy.some((h) => Math.abs(h.z - z) < 12) || (E.ledgeAt && Math.hypot(E.ledgeAt.x - x, E.ledgeAt.z - z) < 8)) continue;
+      const kind = (made + (E.R.cold ? 1 : 0)) % 2 ? 'boulder' : 'log', g = new THREE.Group(), y = height(x, z); let R, cols;
+      if (kind === 'log') { const inner = new THREE.Group(); const bark = new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: 0.9 }), ring = new THREE.MeshStandardMaterial({ color: '#e0b77a', roughness: 0.8 });
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.52, 3.4, 14), bark); log.castShadow = true; inner.add(log);
+        for (const sy of [-1, 1]) { const c = new THREE.Mesh(new THREE.CircleGeometry(0.47, 14), ring); c.position.y = sy * 1.701; c.rotation.x = sy * -Math.PI / 2; inner.add(c); }
+        for (let i = 0; i < 3; i++) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.45, 6), bark); st.position.set(Math.cos(i * 2.1) * 0.5, -1 + i * 0.9, Math.sin(i * 2.1) * 0.5); st.rotation.z = Math.cos(i * 2.1) * 1.2; st.rotation.x = Math.sin(i * 2.1) * 1.2; inner.add(st); }
+        const moss = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshStandardMaterial({ color: '#6fae3f', roughness: 1 })); moss.scale.set(1.4, 0.35, 1); moss.position.set(0, 0.3, 0.45); inner.add(moss);
+        inner.rotation.x = Math.PI / 2; inner.position.y = 0.5; g.add(inner); g.userData.spin = inner; R = 0.6; cols = [-1.15, 0, 1.15].map((dz) => ({ x, z: z + dz, r: 0.62, dz })); }
+      else { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), new THREE.MeshStandardMaterial({ color: E.R.cold ? '#a9b8c8' : '#8d8579', roughness: 0.85, flatShading: true })); b.scale.set(1, 0.85, 1); b.position.y = 0.9; b.castShadow = true; g.add(b); g.userData.spin = b; R = 1.2; cols = [{ x, z, r: 1.2, dz: 0 }]; }
+      const glint = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: '#b8f2ff', emissive: '#4fc0e0', emissiveIntensity: 0.9 })); glint.position.set(side * (R + 0.15), 0.25, 0.4); scene.add(glint); glint.position.add(new THREE.Vector3(x, y, z));
+      g.position.set(x, y, z); scene.add(g); for (const c of cols) E.colliders.push(c);
+      E.heavy.push({ kind, obj: g, glint, x, z, x0: x, side, R, cols, need: 2, prog: 0, done: false, helpers: new Set(), called: false, hinted: false, soloT: 0, popT: 0 }); made++; } }
+  function pushSpot(h, m) { const lat = h.kind === 'log' ? (m.idx === 0 ? 0 : m.idx === 1 ? -0.95 : 0.95) : (m.idx === 0 ? 0 : m.idx === 1 ? -0.8 : 0.8); return { x: h.x - h.side * (h.R + 0.55), z: h.z + lat }; }
+  function heavyTick(dt) {
+    const L = lead(); if (!L || L.out) return;
+    for (const h of E.heavy) { if (h.done) { continue; }
+      h.glint.rotation.y += dt * 2; h.glint.visible = Math.sin(E.t * 2.2 + h.x) > -0.2;
+      const near = (m) => Math.abs(m.pos.z - h.z) < (h.kind === 'log' ? 2.1 : h.R + 0.9) && Math.abs(m.pos.x - h.x) < h.R + 1.05;
+      for (const m of [...h.helpers]) if (m.out || !near(m)) h.helpers.delete(m);
+      const pushers = alive().filter((m) => near(m) && (m === L || h.helpers.has(m) || (m.ai.task && m.ai.task.kind === 'push')));
+      const dl = dist2(h, L.pos);
+      if (!h.hinted && dl < 5.5) { h.hinted = true; say(L, 'curious', '🤔', `${h.kind === 'log' ? '🪵 A heavy log' : '🪨 A big boulder'}… something glints underneath. ${alive().length > 1 ? 'Push it together!' : 'Too heavy alone: bring a friend next time.'}`, { cls: 'grow' }); }
+      if (near(L) && !h.called && alive().length > 1) { h.called = true; const buddy = alive().filter((m) => m !== L).sort((a, b) => trustOf(L.st, b.key) - trustOf(L.st, a.key))[0]; buddy.ai.task = { kind: 'push', h }; say(L, 'call', '📣', `📣 ${L.name} calls ${buddy.name}: push together!`); }
+      if (!near(L) && dl > 9) h.called = false;
+      const n = pushers.length;
+      if (n === 1) { h.soloT += dt; if (h.soloT > 1.2 && !h.soloSaid) { h.soloSaid = true; toast(`${h.kind === 'log' ? '🪵' : '🪨'} Too heavy for one Sprout: it takes ${h.need} pushing together`, 1800); } }
+      else h.soloT = 0;
+      if (n >= h.need) { const was = h.prog; h.prog = Math.min(1, h.prog + dt * 0.26 * (n / h.need)); for (const m of pushers) { m.heading = Math.atan2(h.side, 0); if (m !== L || !E.auto) play(m, 'Walk', { ts: 0.5 }); }
+        h.popT -= dt; if (h.popT <= 0) { h.popT = 0.55; dmgPop({ x: h.x, y: height(h.x, h.z), z: h.z }, h.R * 2 + 0.6, `💪 ${Math.round(h.prog * 100)}%`, 'g'); if (Math.random() < 0.4) burst(h.x - h.side * h.R, height(h.x, h.z) + 0.2, h.z, '#c9b38a', 4, 1.2); }
+        if (was === 0) feed(`💪 ${pushers.map((m) => m.name).join(' & ')} push together`); }
+      // slide and roll outward, away from the path
+      const off = h.side * h.prog * 2.8; h.x = h.x0 + off; h.obj.position.x = h.x + (n === 1 ? Math.sin(E.t * 40) * 0.025 : 0); h.obj.position.y = height(h.x, h.z); const roll = -h.side * h.prog * 2.8 / (h.kind === 'log' ? 0.5 : 1.15); if (h.kind === 'log') h.obj.userData.spin.rotation.y = roll; else h.obj.userData.spin.rotation.z = roll;
+      for (const c of h.cols) c.x = h.x;
+      if (h.prog >= 1) { h.done = true; for (const c of h.cols) { const i = E.colliders.indexOf(c); if (i >= 0) E.colliders.splice(i, 1); } scene.remove(h.glint);
+        const hx = h.x0, hz = h.z, who = pushers.length ? pushers : [L]; burst(hx, height(hx, hz) + 0.6, hz, '#b8f2ff', 26, 3);
+        spawnLoot({ k: 'dew', n: (20 + E.R.danger * 12) | 0 }, hx, hz - 0.6, true); spawnLoot(rollLoot(0.9, 0.4), hx, hz + 0.6, true); if (who.length >= 3) spawnLoot(rollLoot(1, 0.5), hx - h.side * 0.8, hz, true);
+        const pay = 3 + E.R.danger * 2; for (const m of who) { addCoins(m.st, pay); m.coinsTrip += pay; bump(m.st, 'pushes'); courage(m, 2); say(m, 'cheer', '🥳', null); if (m.ai.task && m.ai.task.kind === 'push') m.ai.task = null; } coinPop({ x: hx, y: height(hx, hz), z: hz }, pay * who.length);
+        for (let i = 0; i < who.length; i++) for (let j = i + 1; j < who.length; j++) trust(who[i], who[j], 4);
+        feed(`${h.kind === 'log' ? '🪵' : '🪨'} ${who.map((m) => m.name).join(' & ')} ${h.kind === 'log' ? 'rolled the log' : 'shoved the boulder'} away together: a hidden stash!`, 'grow'); toast('Teamwork! A hidden stash', 1500); } } }
+
   function killFoe(f, by = []) {
     if (f.dead) return; f.dead = true; scene.remove(f.obj); burst(f.obj.position.x, f.obj.position.y + 0.5, f.obj.position.z, f.F.col, 18, 3); E.kills++;
     { const who = by.filter((m) => !m.out); const pay = Math.max(1, Math.round((2 + E.R.danger * 1.5) * (f.elder ? 5 : 1) * (f.F.metal ? 1.6 : 1) / Math.max(1, who.length)));
@@ -696,7 +814,8 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   }
   function hurt(m, f) {
     f.cd = 1.2; f.lunge = 0.25; if (m.hurtT > 0 || m.out) return; const s = m.st;
-    s.health = Math.max(0, s.health - f.dmg * (1 - m.gb.guard) * (E.veil > 0 ? 0.5 : 1)); m.hurtT = 0.6; s.happy = Math.max(0, s.happy - 1);
+    if (f.taunt && f.taunt.m === m && Math.random() < 0.3 + m.knobs.brave * 0.2 + m.gb.speed) { m.hurtT = 0.35; dmgPop(m.pos, 1.5, 'dodge', 'm'); play(m, 'Cheer', { once: true, ts: 2.4 }); return; }
+    { const taken = f.dmg * (1 - m.gb.guard) * (E.veil > 0 ? 0.5 : 1); s.health = Math.max(0, s.health - taken); } m.hurtT = 0.6; s.happy = Math.max(0, s.happy - 1);
     const k = new THREE.Vector3(m.pos.x - f.obj.position.x, 0, m.pos.z - f.obj.position.z).normalize().multiplyScalar(1.1); m.pos.add(k);
     burst(m.pos.x, m.pos.y + 0.6, m.pos.z, '#ff5a6e', 8, 2); if (!(m.onceT > 0)) play(m, 'Shiver', { once: true, ts: 2.2 }); if (m === lead() && navigator.vibrate) try { navigator.vibrate(30); } catch (e) {}
     const mh = maxHealth(s);
@@ -767,12 +886,19 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (A.task && A.task.kind === 'carry') { const it = A.task.it; if (!E.loot.includes(it) || bagRoom(s, it.l) <= 0) A.task = null; else { if (goTo(m, it.x, it.z, dt, 0.5, 1.2) < 0.9) { pickUp(m, it); A.task = null; } return; } }
     // 4. harvest a geode with the leader
     if (A.task && A.task.kind === 'geode') { const g = A.task.g; if (g.done) A.task = null; else { if (goTo(m, g.x + (m.idx === 1 ? -1.2 : 1.2), g.z + 0.9, dt, 0.4) < 0.6) { g.helpers.add(m); play(m, 'Cheer', { ts: 0.8 }); } return; } }
+    // 4b. push a heavy log or boulder with a friend
+    if (A.task && A.task.kind === 'push') { const h = A.task.h; if (h.done) A.task = null; else { const sp = pushSpot(h, m); if (goTo(m, sp.x, sp.z, dt, 0.3, 1.25) < 0.6) { h.helpers.add(m); m.heading = Math.atan2(h.x - m.pos.x, h.z - m.pos.z); play(m, 'Walk', { ts: 0.55 }); } return; } }
     // 5. a hurt friend without meds: go share
     if (medFor(m)) for (const o of alive()) if (o !== m && o.st.health < maxHealth(o.st) * 0.4 && !medFor(o) && o.medAsk) { A.task = { kind: 'heal', m: o }; o.medAsk = false; return; }
     autoAbil(m);
     // 6. scared Sprouts keep away from foes when hurt
     const nf = nearestFoe(m.pos, 3.2);
     if (nf && K.brave < 0.45 && s.health < mh * 0.6) { const dx = m.pos.x - nf.f.obj.position.x, dz = m.pos.z - nf.f.obj.position.z, d = Math.hypot(dx, dz) || 1; moveMember(m, dx / d, dz / d, 3.8, dt); if (m.emoT <= 0) { m.emo = '😨'; m.emoT = 1.5; } return; }
+    // 6b. team tactics: focus the leader's target, or one distracts while the others hit from behind
+    if (E.tactic !== 'guard') { const f = tacTarget(); if (f) { const fp = f.obj.position;
+      if (E.tactic === 'flank' && E.decoy === m) { const d = goTo(m, fp.x, fp.z, dt, 1.7, 1.25); if (d < 3.4) taunt(m, f); if (d < 2.5) attack(m); return; }
+      if (E.tactic === 'flank' && E.decoy) { const sp = flankSpot(f, m); const d = goTo(m, sp.x, sp.z, dt, 0.35, 1.35); if (d < 0.8 || (dist2(m.pos, fp) < 2.4 + f.r && behind(f, m.pos))) { m.heading = Math.atan2(fp.x - m.pos.x, fp.z - m.pos.z); attack(m); } return; }
+      if (goTo(m, fp.x, fp.z, dt, 1.5, 1.2) < 2.4) attack(m); return; } }
     // 7. protect: foes near the leader or me; adventurous ones seek them out
     const threat = nearestFoe(L.pos, 3.5) || nearestFoe(m.pos, 2.8) || (Math.random() < 1 && K.seekFoes > 0.6 ? nearestFoe(m.pos, 7) : null);
     if (threat && (K.brave > 0.3 || dist2(threat.f.obj.position, m.pos) < 1.8)) { if (goTo(m, threat.f.obj.position.x, threat.f.obj.position.z, dt, 1.5) < 2.4) attack(m); return; }
@@ -816,6 +942,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     for (const m of E.team) { if (!m.bub) continue; m.bubT -= dt; if (m.bubT <= 0 || m.out) { m.bub.style.opacity = '0'; continue; }
       proj.set(m.pos.x, m.pos.y + 1.75, m.pos.z).project(camera); m.bub.style.transform = `translate(${(proj.x + 1) / 2 * innerWidth}px,${(1 - proj.y) / 2 * innerHeight}px) translate(-50%,-100%)`; }
     for (const m of E.team) m.emoT = Math.max(0, m.emoT - dt);
+    updNums(dt);
 
     if (E.phase === 'descend') {
       E.dT += dt; const t = clamp(E.dT / 3.2, 0, 1);
@@ -846,6 +973,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (E.auto && (Math.abs(mx) > 0.15 || Math.abs(mz) > 0.15)) setAuto(false);   // touching the stick takes over
     if (E.auto) autoLead(L, dt); else moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) && !L.gb.wade ? 0.6 : 1), dt);
     if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
+    tacticTick(dt); heavyTick(dt);
     // companions
     for (const m of alive()) if (m !== L) companion(m, dt);
     for (const m of E.team) { if (m.out) { m.outT = (m.outT || 0) + dt; m.holder.position.set(m.pos.x, m.pos.y + m.outT * m.outT * 3, m.pos.z); if (m.outT > 3) m.holder.visible = false; continue; }
@@ -853,9 +981,10 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     chatter(dt);
     // foes: chase the nearest Sprout
     for (const f of E.foes) { if (f.dead) continue; const o = f.obj; f.phase += dt; f.cd = Math.max(0, f.cd - dt);
-      if (f.burn) { f.burn -= dt; f.hp -= dt * 6; if (f.hp <= 0) { killFoe(f, f.hitBy ? [...f.hitBy] : []); continue; } }
-      let tgt = null, d = 1e9; for (const m of alive()) { if (m.onLedge) continue; const dd = dist2(m.pos, o.position); if (dd < d) { d = dd; tgt = m; } }
-      const chase = tgt && d < f.sense && tgt.pos.z < 2.5 && Math.hypot(tgt.pos.x - LIFT.x, tgt.pos.z - LIFT.z) > 2.6 && !(f.frozen > 0);
+      if (f.burn) { f.burn -= dt; f.hp -= dt * 6; f.burnAcc = (f.burnAcc || 0) + dt * 6; if (f.burnAcc >= 5) { dmgPop(f.obj.position, 1.3 * f.obj.scale.y, Math.round(f.burnAcc), 'w', 'burn'); f.burnAcc = 0; } if (f.hp <= 0) { killFoe(f, f.hitBy ? [...f.hitBy] : []); continue; } }
+      if (f.taunt) { f.taunt.t -= dt; if (f.taunt.t <= 0 || f.taunt.m.out) f.taunt = null; }
+      let tgt = null, d = 1e9, best = 1e9; for (const m of alive()) { if (m.onLedge) continue; const dd = dist2(m.pos, o.position); let sc = dd - (f.threat ? Math.min(2.5, (f.threat.get(m) || 0) / 15) : 0); if (f.taunt && f.taunt.m === m && dd < f.sense * 1.7) sc -= 50; if (sc < best) { best = sc; d = dd; tgt = m; } }
+      const chase = tgt && (d < f.sense || (f.taunt && f.taunt.m === tgt && d < f.sense * 1.7)) && tgt.pos.z < 2.5 && Math.hypot(tgt.pos.x - LIFT.x, tgt.pos.z - LIFT.z) > 2.6 && !(f.frozen > 0);
       let tx = 0, tz = 0, sp2 = 0;
       if (f.frozen > 0) { f.frozen -= dt; }
       else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) hurt(tgt, f); }
@@ -927,6 +1056,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     let best = null; const consider = (x, z, kind, ref, w = 1) => { const d = Math.hypot(x - L.pos.x, z - L.pos.z) * w; if (!best || d < best.d) best = { kind, ref, x, z, d }; };
     for (const it of E.loot) { if (it.pop < 1 || it.claim || !it.ledge !== !L.onLedge) continue; if (it.l.k === 'quest' ? !Q.active : bagRoom(L.st, it.l) <= 0 && roomLeft() <= 0) continue; const d = dist2(it, L.pos); if (d < (it.l.k === 'quest' ? 30 : 9)) consider(it.x, it.z, 'loot', it, it.l.k === 'quest' ? 0.6 : 1); }
     for (const g of E.geodes) if (!g.done && dist2(g, L.pos) < 14) consider(g.x + 1.1, g.z + 1.1, 'geode', g, 0.8);
+    if (alive().length > 1) for (const h of E.heavy) if (!h.done && dist2(h, L.pos) < 16) { const sp = pushSpot(h, L); consider(sp.x, sp.z, 'push', h, 0.7); }
     if (best) return best;
     // otherwise on toward the cave: the Elder, then the chest
     if (E.elder && !E.elder.dead && dist2(E.elder.obj.position, L.pos) < 9) return L.st.health > mh * 0.5 ? { kind: 'fight', f: E.elder } : { kind: 'home', why: 'too hurt for the Elder' };
@@ -946,11 +1076,14 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
         else if (G.kind === 'onward' && Math.random() < 0.4) say(L, 'happy', '🧭', null); } }
     const G = A.goal, sp = (L.st.energy < 5 ? 0.6 : 1); let tx = L.pos.x, tz = L.pos.z, near = 0.5;
     if (G.kind === 'home') { tx = LIFT.x; tz = LIFT.z; near = 0.8; if (Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z) < 1.4 && E.t > 4) { finish(true); return; } }
-    else if (G.kind === 'fight') { const f = G.f; if (f.dead) { A.t = 0; } else { tx = f.obj.position.x; tz = f.obj.position.z; near = 1.6;
-      const d = dist2(f.obj.position, L.pos); if (d < 2.6) { attack(L); const P = comboPartner(); if (P && !E.comboCd && (f.elder || f.hp > 20)) doCombo(); } } }
+    else if (G.kind === 'fight') { const f = G.f; if (f.dead) { A.t = 0; } else { tx = f.obj.position.x; tz = f.obj.position.z; near = 1.6; E.focus = f;
+      if (alive().length > 1 && E.tactic === 'guard' && (f.elder || f.hp > 25 || f.F.metal)) setTactic('flank', false, true);
+      if (E.tactic === 'flank' && E.decoy && E.decoy !== L) { const sp = flankSpot(f, L); tx = sp.x; tz = sp.z; near = 0.35; }
+      const d = dist2(f.obj.position, L.pos); if (d < 2.6 + (E.tactic === 'flank' ? f.r : 0)) { attack(L); const P = comboPartner(); if (P && !E.comboCd && (f.elder || f.hp > 20)) doCombo(); } } }
     else if (G.kind === 'npc') { tx = E.npc.x; tz = E.npc.z + 1.6; near = 0.6; if (dist2(L.pos, { x: tx, z: tz }) < 1.4) { autoNpc(dt); moveMember(L, 0, 0, 0, dt); return; } }
     else if (G.kind === 'loot') { tx = G.x; tz = G.z; near = 0.2; if (!E.loot.includes(G.ref)) A.t = 0; }
     else if (G.kind === 'geode') { tx = G.x; tz = G.z; near = 0.3; if (G.ref.done) A.t = 0; }
+    else if (G.kind === 'push') { const sp = pushSpot(G.ref, L); tx = sp.x; tz = sp.z; near = 0.3; if (G.ref.done) A.t = 0; }
     else if (G.kind === 'chest') { tx = E.chest.x; tz = E.chest.z + 1.2; near = 0.4; }
     else if (G.kind === 'ledge') { tx = E.ledge.pad.x; tz = E.ledge.pad.z; near = 0.3; const n = nimbusOf(); if (dist2(L.pos, E.ledge.pad) < 1.6 && n && alive().every((m) => dist2(m.pos, L.pos) < 5)) { rideCloud(true, n); A.t = 0; return; } }
     else if (G.kind === 'skychest') { tx = E.ledge.chest.x; tz = E.ledge.chest.z + 0.8; near = 0.3; }
@@ -993,7 +1126,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     else if (A.id === 'veil') { E.veil = 6 * k; for (const o of alive()) burst(o.pos.x, o.pos.y + 0.8, o.pos.z, '#d9e2ff', 10, 1); say(m, 'happy', '🌙', `🌙 ${m.name} casts a Moon Veil: half damage for ${Math.round(6 * k)} s`); }
     else if (A.id === 'lightning') { const n = 3 + ((st.abil.lvl - 1) >> 1), hit = E.foes.filter((f) => !f.dead && dist2(f.obj.position, m.pos) < 7.5).sort((a, b) => dist2(a.obj.position, m.pos) - dist2(b.obj.position, m.pos)).slice(0, n);
       if (!hit.length) { if (!quiet) toast('No foes in reach for lightning', 1000); return false; }
-      let metal = 0; for (const f of hit) { const big = f.F.metal ? 4 : 1; const dmg = m.el.power * 2.2 * k * big * (1 + m.gb.power); f.hp -= dmg; f.flash = 0.3; f.hb.visible = true; f.hitBy = f.hitBy || new Set(); f.hitBy.add(m);
+      let metal = 0; for (const f of hit) { const big = f.F.metal ? 4 : 1; const dmg = m.el.power * 2.2 * k * big * (1 + m.gb.power); hitFoe(f, dmg, m, { strong: true, area: true });
         if (f.F.metal) { f.frozen = Math.max(f.frozen || 0, 2.5); f.zapped = true; metal++; } zapBolt(f.obj.position.x, f.obj.position.y + 0.3, f.obj.position.z); if (f.hp <= 0) killFoe(f, [...f.hitBy]); }
       say(m, 'cheer', '⚡', `⚡ ${m.name} calls Lightning on ${hit.length} foe${hit.length > 1 ? 's' : ''}${metal ? ` (metal ones crackle and stop!)` : ''}`); }
     else if (A.id === 'lure') { const r = 9 * k; let n = 0; for (const it of E.loot) { if (it.pop < 1 || it.pull || !it.ledge !== !m.onLedge) continue; if (it.l.k === 'quest' && !questState().active) continue; if (dist2(it, m.pos) < r && bagRoom(m.st, it.l) > 0) { it.pull = m; n++; } }
@@ -1080,7 +1213,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   let hudT = 0;
   function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead();
     teamEl.innerHTML = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
-      return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}"><div class="nm"><span>${m.emoT > 0 && m.emo ? m.emo : P.emoji} ${esc(m.name)}</span><span>${m.out ? '💫' : `❤️${Math.round(m.st.health)}`} 🎒${bagUsed(m.st)}/${bagSlots(m.st)}${medFor(m) ? ' 🩹' + bagCount(m.st, 'med', 'balm') : ''}</span></div>
+      return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}"><div class="nm"><span>${m.emoT > 0 && m.emo ? m.emo : P.emoji} ${esc(m.name)}${E.tactic === 'flank' && E.decoy === m ? ' <b class="tac">🎭 decoy</b>' : ''}</span><span>${m.out ? '💫' : `❤️${Math.round(m.st.health)}`} 🎒${bagUsed(m.st)}/${bagSlots(m.st)}${medFor(m) ? ' 🩹' + bagCount(m.st, 'med', 'balm') : ''}</span></div>
         <div class="exp-bar"><i style="width:${m.out ? 0 : m.st.health / mh * 100}%;background:#34d399"></i></div><div class="exp-bar thin"><i style="width:${m.st.energy}%;background:#a78bfa"></i></div></div>`; }).join('');
     atkBtn.querySelector('.cd').style.height = (L.atkCd / 0.85 * 100) + '%';
     const dl = Math.round(Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z)), Q = questState();

@@ -117,6 +117,8 @@ export const ACCOLADES = [
   { id: 'sky', icon: '☁️', name: 'Cloud Rider', desc: 'Reached a sky ledge', test: (st) => c(st, 'ledges') >= 1 },
   { id: 'geode', icon: '🔮', name: 'Rock Cracker', desc: 'Cracked 3 geodes', test: (st) => c(st, 'geodes') >= 3 },
   { id: 'rich', icon: '💰', name: 'Coin Keeper', desc: 'Earned 200 Cloud Coins', test: (st) => c(st, 'coinsEarned') >= 200 },
+  { id: 'sneak', icon: '🎭', name: 'Sneaky Striker', desc: 'Hit foes from behind 10 times', test: (st) => c(st, 'backhits') >= 10 },
+  { id: 'team', icon: '🪵', name: 'Heave Ho', desc: 'Moved 3 logs or boulders with friends', test: (st) => c(st, 'pushes') >= 3 },
   { id: 'bff', icon: '💞', name: 'Best Friends', desc: 'Trust of 80 with another Sprout', test: (st) => maxTrust(st) >= 80 },
   { id: 'lvl5', icon: '🌳', name: 'Growing Strong', desc: 'Reached level 5', test: (st) => st.level >= 5 },
   { id: 'grown', icon: '🌟', name: 'All Grown Up', desc: 'Personality reached its final stage', test: (st) => st.pers && st.pers.stage >= 2 },
