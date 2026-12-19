@@ -337,8 +337,10 @@ export function createPlantLevel(ctx) {
   function say(t, ms = 1400) { toast.textContent = t; toast.classList.add('on'); later(ms, () => toast.classList.remove('on')); }
   function project(v) { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }
   function pick(e) { ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); }
+  // Sprouts already on the island carry big invisible helper meshes (pick/shadow volumes): taps go through them, and through anything hidden
+  function solidHit(o, isl) { for (; o && o !== isl; o = o.parent) { if (!o.visible || o.name === 'Creature' || (o.userData && o.userData.creature)) return false; } return true; }
   function hitIsland(e) {
-    pick(e); const isl = getIsland(); const h = ray.intersectObject(isl, true).find((x) => !grp.getObjectById(x.object.id));
+    pick(e); const isl = getIsland(); const h = ray.intersectObject(isl, true).find((x) => !grp.getObjectById(x.object.id) && solidHit(x.object, isl));
     if (!h) return null; let o = h.object, grass = false; while (o && o !== isl) { if (/Grass_Top/.test(o.name)) grass = true; o = o.parent; }
     const lp = isl.worldToLocal(h.point.clone()); return { grass, lp, world: h.point };
   }
@@ -487,7 +489,7 @@ export function createPlantLevel(ctx) {
   function cloudAt(e) {
     pick(e); const cs = getClouds(); if (!cs.length) return null;
     const objs = cs.map((c) => c.obj); const h = ray.intersectObjects(objs, true)[0]; if (!h) return null;
-    const isl = getIsland(); const hi = ray.intersectObject(isl, true)[0]; if (hi && hi.distance < h.distance) return null;
+    const isl = getIsland(); const hi = ray.intersectObject(isl, true).find((q) => solidHit(q.object, isl)); if (hi && hi.distance < h.distance) return null;
     let o = h.object; while (o && !objs.includes(o)) o = o.parent; const i = cs.findIndex((c) => c.obj === o); L.cloudPt = h.point; return i < 0 ? null : cs[i].i;
   }
   function dropTo(x, y) {
@@ -683,8 +685,8 @@ export function createPlantLevel(ctx) {
     onDone(!!ok, sp || null);
   }
   // test helper: screen position of an island-local ground point (x, z)
-  function _probe(x, y) { const h = hitIsland({ clientX: x, clientY: y }); return h ? { grass: h.grass, ok: h.grass && goodSpot(h.lp), x: h.lp.x, z: h.lp.z } : null; }
+  function _probe(x, y, names) { if (names) { pick({ clientX: x, clientY: y }); return ray.intersectObject(getIsland(), true).filter((q) => !grp.getObjectById(q.object.id) && solidHit(q.object, getIsland())).slice(0, 4).map((q) => { let o = q.object, n = []; while (o && n.length < 4) { n.push(o.name || o.type); o = o.parent; } return n.join('<') + '@' + q.distance.toFixed(2); }); } const h = hitIsland({ clientX: x, clientY: y }); return h ? { grass: h.grass, ok: h.grass && goodSpot(h.lp), x: h.lp.x, z: h.lp.z } : null; }
   function _screenOf(x, z) { const isl = getIsland(); const top = isl.localToWorld(new THREE.Vector3(x, 3, z)), bot = isl.localToWorld(new THREE.Vector3(x, -3, z));
-    const r = new THREE.Raycaster(top, bot.clone().sub(top).normalize()); const h = r.intersectObject(isl, true).find((q) => !grp.getObjectById(q.object.id)); return h ? project(h.point) : null; }
+    const r = new THREE.Raycaster(top, bot.clone().sub(top).normalize()); const h = r.intersectObject(isl, true).find((q) => !grp.getObjectById(q.object.id) && solidHit(q.object, isl)); return h ? project(h.point) : null; }
   return { start, end: () => L && end(false), update, active: () => !!L, scouting, rain: () => ({ ...rain, visible: rainCloud.visible }), scoutZoom, orbit, step: () => (L ? L.step : null), _L: () => L, focus: () => ({ on: FX.on, locked: FX.locked, k: FX.k }), setLock, zoom, _screenOf, _probe, sfx };
 }
