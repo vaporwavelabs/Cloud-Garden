@@ -174,7 +174,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   // a backup file carries it anywhere
   { const B = window.__boot, P = B && B.profiles, line = $('saveLine');
     const upd = () => { if (!P || !line) return; const t = P.savedAt(), who = P.current().name; const s = t ? Math.round((Date.now() - t) / 1000) : -1;
-      line.textContent = `${who ? who + ' · ' : ''}${t ? `Saved ✓ ${s < 10 ? 'just now' : s < 60 ? s + ' s ago' : Math.round(s / 60) + ' min ago'}` : 'Saved ✓ on this device'}${P.cloudOn() ? ' · synced to your account' : ''}${B.imported ? ' · backup loaded' : ''}`; };
+      line.textContent = `${who ? who + ' · ' : ''}${t ? `Saved ✓ ${s < 10 ? 'just now' : s < 60 ? s + ' s ago' : Math.round(s / 60) + ' min ago'}` : 'Saved ✓ on this device'}${P.cloudOn() ? (B.studyBuddy ? ' · saved to Study Buddy' : ' · synced to your account') : ''}${B.imported ? ' · backup loaded' : ''}`; };
     setInterval(upd, 5000); upd();
     $('saveBackup').onclick = () => { if (!P) return; try { game.save(); } catch (e) {} const d = P.exportAll(), url = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' }));
       const a = document.createElement('a'); a.href = url; a.download = `cloud-garden-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
