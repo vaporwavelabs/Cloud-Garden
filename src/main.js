@@ -22,6 +22,7 @@ import { createGardenGame } from './ui/garden-game.js';
 import { createSproutView } from './ui/sprout-view.js';
 import { createFlyCam } from './ui/fly-cam.js';
 import { createExplore } from './ui/explore.js';
+import { createProfile } from './ui/profile.js';
 import { createVoiceSystem, attachVoiceToggle } from './creature/voice.js';
 import { createAmbience, attachAmbienceToggle } from './ui/ambience.js';
 import { preloadCreature } from './creature/creature.js';
@@ -72,7 +73,7 @@ controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MO
 controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.update();
 let lastManualOrbit = 0, recTween = null, recProgrammatic = false, userOrbitActive = false;
-let sproutView = null, flyCam = null, explore = null;
+let sproutView = null, flyCam = null, explore = null, profile = null;
 function markUserOrbit() {
   // only OrbitControls 'start' (two-finger / right-drag / wheel) is a genuine user orbit.
   // 'end' also fires on a lone pointercancel (viewport resize, iframe load) — ignore those.
@@ -160,7 +161,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   window.__garden = garden;
   // Sprout Garden: needs, levels, seed drops, shop and cross-breeding (ui/garden-game.js)
   game = createGardenGame({ garden, voice, getWeather: getWeatherForSprouts, isNight: () => (lighting.state.sunUp ?? 1) < 0.35, notify,
-    onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, onExplore: (sp) => { if (explore) explore.open(sp); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
+    onViewSprout: (sp) => { if (sproutView) sproutView.pick(sp.id); }, onExplore: (sp) => { if (explore) explore.open(sp); }, onProfile: (sp) => { if (profile) profile.open(sp); }, openPlantMenu: () => { if (plantLevel && plantLevel.start()) return; setMenu(true); setTimeout(() => $('sproutSec').scrollIntoView({ block: 'start', behavior: 'smooth' }), 350); },
     onChange: () => renderSproutUI(), onLevelUp: (sp, lvl) => { if (lvl >= 2) unlockIsland(Math.min(3, lvl), sp); } });
   // a Sprout that already reached level 2 before islands could grow unlocks Level 2 too (quietly; the menu shows it)
   if (maxSproutLevel() >= 2 && envUnlocked() < Math.min(3, maxSproutLevel())) unlockIsland(Math.min(3, maxSproutLevel()), null, true);
@@ -168,6 +169,18 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   // Explore mode: a Sprout leaves the island to forage in the Lowlands (own renderer; the island loop pauses meanwhile)
   explore = createExplore({ game, garden, notify, onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); }, onEnd: () => { last = performance.now(); } });
   window.__explore = explore;
+  profile = createProfile({ game, garden }); window.__profile = profile;
+  // Player & saves: progress is saved on this device every few seconds (and to the viewer's own storage in the preview);
+  // a backup file carries it anywhere
+  { const B = window.__boot, P = B && B.profiles, line = $('saveLine');
+    const upd = () => { if (!P || !line) return; const t = P.savedAt(), who = P.current().name; const s = t ? Math.round((Date.now() - t) / 1000) : -1;
+      line.textContent = `${who ? who + ' · ' : ''}${t ? `Saved ✓ ${s < 10 ? 'just now' : s < 60 ? s + ' s ago' : Math.round(s / 60) + ' min ago'}` : 'Saved ✓ on this device'}${P.cloudOn() ? ' · synced to your account' : ''}${B.imported ? ' · backup loaded' : ''}`; };
+    setInterval(upd, 5000); upd();
+    $('saveBackup').onclick = () => { if (!P) return; try { game.save(); } catch (e) {} const d = P.exportAll(), url = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = `cloud-garden-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+      notify('Backup saved', 'Load it here, or on another device, from Menu → Player & saves.'); upd(); };
+    $('loadBackup').onclick = () => $('loadFile').click();
+    $('loadFile').onchange = (e) => { const f = e.target.files && e.target.files[0]; if (!f || !P) return; f.text().then((t) => { if (!P.importAll(t)) notify('That file is not a Cloud Garden backup.'); else notify('Loading your backup…'); }); e.target.value = ''; }; }
   window.__game = game; renderSproutUI();
   window.__fiBooted = true; const fatal = document.getElementById('fiFatal'); if (fatal) fatal.remove();
   const restoreP = TEST ? Promise.resolve() : garden.restore().catch(e => console.error('sprout restore failed', e));

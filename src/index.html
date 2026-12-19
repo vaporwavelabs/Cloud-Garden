@@ -181,7 +181,7 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = '24df8b08e0';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = 'f4412d3e30';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' }, 3: { full: './floating_island_l3.gltf', lite: './floating_island_l3_lite.gltf' } };
@@ -516,10 +516,16 @@
     lsSet('cg.p.' + idx.current, JSON.stringify(snapshot()));
     mount(to); idx.current = to; idx.at = Date.now(); saveIdx();
   })();
+  // a backup file loaded on the last page: put it in place before the game reads anything
+  (function () {
+    var s = lsGet('cg.import'); if (!s) return;
+    try { localStorage.removeItem('cg.import'); } catch (e) {}
+    try { if (applyCloud(JSON.parse(s))) { idx.at = Date.now(); saveIdx(); B.imported = true; } } catch (e) {}
+  })();
   function persist(force) {                     // the live sg.* keys -> the current player's saved copy
     var snap = JSON.stringify(snapshot());
     if (!force && snap === lastSnap) return;
-    lastSnap = snap; lsSet('cg.p.' + idx.current, snap);
+    lastSnap = snap; lsSet('cg.p.' + idx.current, snap); B.savedAt = Date.now();
     var me = find(idx.current); if (me) me.last = Date.now();
     idx.at = Date.now(); saveIdx(); queueCloud();
   }
@@ -541,6 +547,16 @@
       var p = { id: newId(), name: cleanName(name), created: Date.now(), last: Date.now() };
       switching = true; idx.list.push(p); lsSet('cg.p.' + p.id, '{}'); idx.at = Date.now(); saveIdx(); lsSet('cg.switch', p.id); reloadSoon();
     },
+  };
+  // backups: the whole save (every player on this device) as one JSON file, and back
+  P.savedAt = function () { return B.savedAt || 0; };
+  P.cloudOn = function () { return !!cloud.ok; };
+  P.saveNow = function () { persist(true); return flushCloud(); };
+  P.exportAll = function () { persist(true); var b = cloudBlob(); b.app = 'cloud-garden'; b.exported = Date.now(); return b; };
+  P.importAll = function (d) {
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return false; } }
+    if (!d || d.v !== 1 || !d.idx || !Array.isArray(d.idx.list) || !d.idx.list.length || !d.data) return false;
+    persist(true); switching = true; lsSet('cg.import', JSON.stringify(d)); reloadSoon(); return true;
   };
   // island level: the player's choice (sg.level) within what their Sprouts have unlocked (sg.envLevel); ?level=N forces one
   P.unlocked = function () { if (DEV_UNLOCK_ALL) return MAX_LEVEL; var u = +readJSON('sg.envLevel', 1) || 1; return Math.max(1, Math.min(MAX_LEVEL, u)); };
@@ -788,6 +804,11 @@
     <div id="voiceHost" style="margin:6px 0"></div>
     <div id="ambHost" style="margin:6px 0"></div>
     <details><summary id="discSum">Discovered 0/20</summary><div id="disc"></div></details>
+  </div>
+  <div class="sec" id="saveSec"><h3>Player &amp; saves</h3>
+    <div id="saveLine" style="font-size:12.5px;font-weight:800;color:var(--ink2);margin:0 0 6px">Saving…</div>
+    <div class="btns"><button id="saveBackup" type="button">💾 Save backup file</button><button id="loadBackup" type="button">📂 Load backup</button></div>
+    <input type="file" id="loadFile" accept=".json,application/json" hidden>
   </div>
   <div class="sec"><h3>Island</h3>
     <div class="btns"><button id="spinL">⟲ Spin</button><button id="spinR">Spin ⟳</button><button id="shake">Shake</button><button id="tilt">Tilt</button><button id="reset">Reset</button></div>

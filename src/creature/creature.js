@@ -86,6 +86,8 @@ export const PACKETS = {
     mods: { walkSpeed: 1.15, likesRain: 0.35, restless: 1.6 } },
   Rainbow: { key: 'rainbow', title: 'Prism', accent: '#ff9ff3', glow: '#ff9ff3', glowAtNight: 0.4, back: 'pinwheel', temperament: 'playful', rainbow: true,
     mods: { cheer: 1.6, relax: 1.8 } },
+  Nimbus: { key: 'nimbus', title: 'Fluffy', accent: '#e8f4ff', glow: '#bfe6ff', glowAtNight: 0.35, back: 'nimbus', temperament: 'floaty',
+    mods: { walkSpeed: 1.0, likesRain: 0.25, relax: 1.5, sleepy: 1.1 } },
 };
 export const DEFAULT_PERSONALITY = { walkSpeed: 1, likesRain: 0.55, likesHeat: 0.35, likesCold: 0.3, nocturnal: false, cheer: 1, relax: 1, sleepy: 1, restless: 1 };
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -263,6 +265,17 @@ function makeProp(kind, V) {
     update = (c) => { cloud.position.y = 0.62 + 0.015 * Math.sin(c.t * 1.7); cloud.rotation.y = 0.15 * Math.sin(c.t * 0.6);
       next -= c.dt; if (next <= 0) { flash = 1; next = (c.storm ? 0.8 : 2.5) + Math.random() * 3; }
       flash = Math.max(0, flash - c.dt * 5); boltM.emissiveIntensity = (0.6 + 3 * flash) * (0.5 + 0.5 * c.glow + 0.3); };
+  } else if (kind === 'nimbus') {
+    // a little white rain-cloud that rides along over the Sprout's shoulder (the cloud it can summon big in the Lowlands)
+    const cm = em('#ffffff', 0.18, { roughness: 0.95 });
+    const cloud = new THREE.Group(); cloud.position.set(0.15, 0.6, -0.12);
+    const sg = new THREE.SphereGeometry(1, 14, 10);
+    for (const [x, y, z, r] of [[0, 0, 0, 0.075], [0.075, -0.012, 0.01, 0.06], [-0.075, -0.014, 0, 0.055], [0.025, 0.045, -0.01, 0.06], [-0.035, 0.025, 0.03, 0.05], [0.04, 0.01, 0.045, 0.045]]) { const s = new THREE.Mesh(sg, cm); s.position.set(x, y, z); s.scale.setScalar(r); cloud.add(s); }
+    const dropM = em('#9fd8ff', 0.5, { transparent: true, opacity: 0.9 }), drops = [];
+    for (let i = 0; i < 3; i++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 4), dropM); d.position.set((i - 1) * 0.04, -0.07, 0.01); d.scale.y = 1.8; cloud.add(d); drops.push(d); }
+    obj.add(cloud);
+    update = (c) => { cloud.position.y = 0.6 + 0.02 * Math.sin(c.t * 1.4); cloud.rotation.y = 0.2 * Math.sin(c.t * 0.5); const s = 1 + 0.04 * Math.sin(c.t * 2.3); cloud.scale.set(s, 1 / s, s);
+      drops.forEach((d, i) => { const ph = (c.t * 0.9 + i * 0.33) % 1; d.position.y = -0.07 - ph * 0.12; d.visible = ph < 0.85; }); };
   } else if (kind === 'pinwheel') {
     obj.add(cylBetween([0.05, -0.08, -0.03], [0.09, 0.4, -0.07], 0.008, 0.007, stdMat('#f2efe6', { roughness: 0.6 })));
     const hub = new THREE.Group(); hub.position.set(0.09, 0.41, -0.085);
@@ -1120,7 +1133,7 @@ export function createCreature(scene, islandRoot, opts = {}) {
     if (slot === 'head' && o.headwear === 'custom') setHeadwear((V && V.propSlots.head) || 'hat');
     return ob;
   }
-  // 'sunflower' | 'lantern' | 'stormcloud' | 'pinwheel' | null
+  // 'sunflower' | 'lantern' | 'stormcloud' | 'nimbus' | 'pinwheel' | null
   function setBackProp(kind, instant = false) {
     if (backProp) { dropProp(backProp); backProp = null; }
     if (!kind || kind === 'none' || !sockets.back) return;

@@ -7,17 +7,17 @@ import { createCreature, spawnFromSeed, variantFrom, SEEDS as CSEEDS, PACKETS as
 
 // menu keys -> the creature module's seed / packet names (names shown in the menu come from creature SEEDS / PACKETS)
 const SEED_NAME = { moss: 'Moss Pod', ember: 'Ember Bean', glow: 'Glowcap', pearl: 'Petal Pearl', frost: 'Frost Nut' };
-const VITA_NAME = { sun: 'Sunburst', moon: 'Moondew', thunder: 'Thunder', rainbow: 'Rainbow' };
+const VITA_NAME = { sun: 'Sunburst', moon: 'Moondew', thunder: 'Thunder', rainbow: 'Rainbow', nimbus: 'Nimbus' };
 const pick = (table, name) => (table[name] ? name : Object.keys(table).find((k) => k.toLowerCase() === name.toLowerCase()) || name);
 export const SEEDS = Object.fromEntries(Object.entries(SEED_NAME).map(([k, n]) => [k, { name: pick(CSEEDS, n), icon: 'seed_' + n.toLowerCase().replace(/ /g, '_') }]));
-export const VITAS = Object.fromEntries(Object.entries(VITA_NAME).map(([k, n]) => [k, { name: pick(CPACKETS, n), icon: 'vita_' + ({ sun: 'sunburst', moon: 'moondew', thunder: 'thunder', rainbow: 'rainbow' })[k] }]));
+export const VITAS = Object.fromEntries(Object.entries(VITA_NAME).map(([k, n]) => [k, { name: pick(CPACKETS, n), icon: 'vita_' + ({ sun: 'sunburst', moon: 'moondew', thunder: 'thunder', rainbow: 'rainbow', nimbus: 'nimbus' })[k] }]));
 // the 20 fun collection names (owner's list); the native variant name (e.g. "Dewy Glowcap") is shown as a subtitle
 export const VARIETY_NAMES = {
-  moss:  { sun: 'Sunsprig',      moon: 'Moonmoss',   thunder: 'Stormfern',    rainbow: 'Prismoss' },
-  ember: { sun: 'Blazebean',     moon: 'Emberwisp',  thunder: 'Sparkbean',    rainbow: 'Fire Opal' },
-  glow:  { sun: 'Toadstool Tot', moon: 'Lumishroom', thunder: 'Zap Puffball', rainbow: 'Candycap' },
-  pearl: { sun: 'Sunpetal',      moon: 'Moonlily',   thunder: 'Rain Lily',    rainbow: 'Opaline' },
-  frost: { sun: 'Slushbud',      moon: 'Aurora Nut', thunder: 'Hailstone',    rainbow: 'Crystalline' },
+  moss:  { sun: 'Sunsprig',      moon: 'Moonmoss',   thunder: 'Stormfern',    rainbow: 'Prismoss', nimbus: 'Mistfern' },
+  ember: { sun: 'Blazebean',     moon: 'Emberwisp',  thunder: 'Sparkbean',    rainbow: 'Fire Opal', nimbus: 'Smokebean' },
+  glow:  { sun: 'Toadstool Tot', moon: 'Lumishroom', thunder: 'Zap Puffball', rainbow: 'Candycap', nimbus: 'Fogcap' },
+  pearl: { sun: 'Sunpetal',      moon: 'Moonlily',   thunder: 'Rain Lily',    rainbow: 'Opaline', nimbus: 'Cloudpetal' },
+  frost: { sun: 'Slushbud',      moon: 'Aurora Nut', thunder: 'Hailstone',    rainbow: 'Crystalline', nimbus: 'Snowpuff' },
 };
 export const varietyId = (s, v) => s + '+' + v;
 export const varietyName = (s, v) => VARIETY_NAMES[s][v];

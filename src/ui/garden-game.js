@@ -5,9 +5,10 @@
 // Saved in localStorage 'sg.game'. Exposes window.__game for tests.
 import { SEEDS, VITAS, varietyName } from './sprouts.js';
 import { ensurePers, persLabel, trustOf, BAGS, BAG_ORDER, MEDS, bagSlots, bagAdd, bagTake, bagCount } from './personality.js';
+import { ensureEco, gearBonus, GEAR, SLOTS, equip, abilityOf, addCoins, logAct, checkAccolades, DEW_PER_COIN, COIN } from './economy.js';
 export { MEDS, BAGS };
 /** A bag item as text: {k:'dew'|'seed'|'vita'|'food'|'med', id, n} */
-export function itemIcon(it) { return it.k === 'dew' ? '💧' : it.k === 'seed' ? '🌱' : it.k === 'vita' ? (it.id === 'rainbow' ? '🌈' : '✨') : it.k === 'food' ? SHOP.food[it.id].icon : it.k === 'med' ? MEDS[it.id].icon : '❔'; }
+export function itemIcon(it) { return it.k === 'dew' ? '💧' : it.k === 'seed' ? '🌱' : it.k === 'vita' ? (it.id === 'rainbow' ? '🌈' : it.id === 'nimbus' ? '☁️' : '✨') : it.k === 'food' ? SHOP.food[it.id].icon : it.k === 'med' ? MEDS[it.id].icon : '❔'; }
 export function itemName(it) { return it.k === 'dew' ? 'Dewdrops' : it.k === 'seed' ? SEEDS[it.id].name + ' seed' : it.k === 'vita' ? VITAS[it.id].name : it.k === 'food' ? SHOP.food[it.id].name : it.k === 'med' ? MEDS[it.id].name : it.k; }
 
 // ---------------------------------------------------------------- reference data (from sprout_garden.py, fixed)
@@ -22,15 +23,15 @@ const TALENTS = {
   moss: ['Root Bind', 'Spore Burst', 'Bark Armor'], ember: ['Ember Shot', 'Flame Bloom', 'Heat Aura'], glow: ['Glow Pulse', 'Photon Burst', 'Illuminate'],
   pearl: ['Petal Wave', 'Pollen Drift', 'Mist Veil'], frost: ['Frost Spike', 'Chill Wind', 'Crystal Guard'],
 };
-const VITA_TALENT = { sun: 'Solar Flare', moon: 'Lunar Tide', thunder: 'Storm Strike', rainbow: 'Prism Burst' };
+const VITA_TALENT = { sun: 'Solar Flare', moon: 'Lunar Tide', thunder: 'Storm Strike', rainbow: 'Prism Burst', nimbus: 'Mist Glide' };
 const HYBRID_TALENTS = ['Hybrid Vigor', 'Cross Bloom', 'Elemental Fusion', 'Seed Surge'];
 export const SHOP = {
   food: { leaf: { name: 'Leaf Mash', cost: 15, hunger: 25, exp: 3, icon: '🥬' }, nectar: { name: 'Sweet Nectar', cost: 45, hunger: 40, exp: 10, icon: '🍯' },
           tonic: { name: 'Growth Tonic', cost: 80, exp: 40, icon: '🧪' } },
-  vitas: { sun: 60, moon: 55, thunder: 85, rainbow: 140 },
+  vitas: { sun: 60, moon: 55, thunder: 85, nimbus: 95, rainbow: 140 },
   seeds: { moss: 40, ember: 55, glow: 50, pearl: 45, frost: 60 },
 };
-const START = () => ({ v: 1, dew: 250, seeds: { moss: 3, ember: 2, glow: 1, pearl: 1, frost: 1 }, vitas: { sun: 2, moon: 1, thunder: 1, rainbow: 0 },
+const START = () => ({ v: 1, dew: 250, seeds: { moss: 3, ember: 2, glow: 1, pearl: 1, frost: 1 }, vitas: { sun: 2, moon: 1, thunder: 1, nimbus: 1, rainbow: 0 },
   food: { leaf: 5, nectar: 1, tonic: 0 }, meds: { balm: 2 }, cross: [], stats: {}, at: Date.now(), firstFree: true });
 
 // per real minute while awake; hybrids decay 20% slower
@@ -44,17 +45,18 @@ function newStats(seed, vita, hybrid = false) {
   const t = [...TALENTS[seed]].sort(() => Math.random() - 0.5).slice(0, 2); t.push(VITA_TALENT[vita]); if (hybrid) t.push(pick(HYBRID_TALENTS));
   return { level: 1, exp: 0, hunger: 80, thirst: 80, energy: 100, happy: 70, health: 100, seedsMade: 0, talents: t, hybrid: !!hybrid, born: Date.now(), fish: 0, meals: 0 };
 }
-export const maxHealth = (st) => Math.min(120, 100 + 5 * (st.level - 1));
+export const maxHealth = (st) => Math.min(120, 100 + 5 * (st.level - 1)) + gearBonus(st).hp;
 
-export function createGardenGame({ garden, voice = null, getWeather = () => ({}), isNight = () => false, notify = () => {}, onViewSprout = () => {}, openPlantMenu = () => {}, onExplore = () => {}, onChange = () => {}, onLevelUp = () => {} }) {
+export function createGardenGame({ garden, voice = null, getWeather = () => ({}), isNight = () => false, notify = () => {}, onViewSprout = () => {}, openPlantMenu = () => {}, onExplore = () => {}, onProfile = () => {}, onChange = () => {}, onLevelUp = () => {} }) {
   let S = load();
+  if (!S.nimbusGift) { S.nimbusGift = true; S.vitas.nimbus = Math.max(1, S.vitas.nimbus || 0); }   // existing saves get one Nimbus packet to try
   function load() {
     try { const v = JSON.parse(localStorage.getItem('sg.game') || 'null'); if (v && v.v === 1 && typeof v.dew === 'number') return { ...START(), ...v, stats: v.stats || {}, cross: Array.isArray(v.cross) ? v.cross : [] }; } catch (e) {}
     return START();
   }
   let saveT = 0; const save = () => { try { S.at = Date.now(); localStorage.setItem('sg.game', JSON.stringify(S)); } catch (e) {} };
   addEventListener('pagehide', save);
-  const statsOf = (sp) => { if (!sp || !sp.key) return null; if (!S.stats[sp.key]) S.stats[sp.key] = newStats(sp.seed, sp.vita, !!sp.nick); const st = S.stats[sp.key]; if (!st.pers || !st.bag || !st.trust) ensurePers(st, sp.key); return st; };
+  const statsOf = (sp) => { if (!sp || !sp.key) return null; if (!S.stats[sp.key]) S.stats[sp.key] = newStats(sp.seed, sp.vita, !!sp.nick); const st = S.stats[sp.key]; if (!st.pers || !st.bag || !st.trust) ensurePers(st, sp.key); if (st.coins == null || !st.gear) ensureEco(st); return st; };
 
   // ---- time away: needs drift at half speed, a sleeping garden rests (no energy loss), capped at 12 h
   { const mins = Math.min(720, Math.max(0, (Date.now() - (S.at || Date.now())) / 60000));
@@ -96,6 +98,7 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
       if (drop) { st.seedsMade++; S.seeds[sp.seed] = (S.seeds[sp.seed] || 0) + 1; }
       notify(`✨ ${sp.name} reached level ${st.level}!`, `+${dew} Dewdrops${drop ? ` · dropped a ${SEEDS[sp.seed].name} seed 🌱` : ''}`);
       try { if (voice && voice.say && sp.creature) voice.say(sp.creature, 'cheer'); } catch (e) {}
+      logAct(st, '⬆️', `Reached level ${st.level}`); checkAccolades(st);
       try { onLevelUp(sp, st.level); } catch (e) { console.warn('onLevelUp', e); }
     }
     dirty();
@@ -187,8 +190,18 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
       if (it.k === 'med') { st.health = clamp(st.health + MEDS[it.id].heal, 0, maxHealth(st)); } else if (it.k === 'food' && it.id !== 'tonic') { st.hunger = clamp(st.hunger + SHOP.food[it.id].hunger); gainExp(sp, SHOP.food[it.id].exp); } else if (it.k === 'food') gainExp(sp, SHOP.food.tonic.exp); else return false;
       bagTake(st, it.k, it.id, 1); cheer(sp, 'catch'); dirty(); save(); render(true); return true; },
     upgrade(sp) { const st = statsOf(sp); if (!st) return false; const i = BAG_ORDER.indexOf(st.bag.type), next = BAG_ORDER[i + 1]; if (!next) return false; const c = BAGS[next].cost;
-      if (S.dew < c) { notify('Not enough Dewdrops.', `${c} needed, you have ${S.dew}.`); return false; } S.dew -= c; st.bag.type = next; notify(`${sp.name} got a ${BAGS[next].name}!`, `${BAGS[next].slots} slots.`); dirty(); save(); render(true); onChange(); return true; },
+      if ((st.coins || 0) < c) { notify(`${sp.name} needs more Cloud Coins.`, `${COIN.icon}${c} needed, ${sp.name} has ${Math.floor(st.coins || 0)}. Earn coins in the Lowlands.`); return false; } addCoins(st, -c); logAct(st, BAGS[next].icon, `Bought a ${BAGS[next].name}`); st.bag.type = next; notify(`${sp.name} got a ${BAGS[next].name}!`, `${BAGS[next].slots} slots.`); dirty(); save(); render(true); onChange(); return true; },
   };
+  // ---- Cloud Coins: each Sprout's own purse buys gear and bags; the garden's Dewdrops change into coins and back
+  const coinOps = {
+    buyGear(sp, id) { const st = statsOf(sp), G = GEAR[id]; if (!st || !G || G.find) return false; if (st.owned.includes(id)) { notify(`${sp.name} already has ${G.name}.`); return false; }
+      if (st.coins < G.cost) { notify(`${sp.name} needs more Cloud Coins.`, `${COIN.icon}${G.cost} needed, ${sp.name} has ${Math.floor(st.coins)}.`); return false; }
+      addCoins(st, -G.cost); st.owned.push(id); if (!st.gear[G.slot]) st.gear[G.slot] = id; logAct(st, G.icon, `Bought ${G.name}`); notify(`${G.icon} ${sp.name} got ${G.name}!`, G.desc); dirty(); save(); render(true); onChange(); return true; },
+    equip(sp, id) { const st = statsOf(sp); if (!st || !equip(st, id)) return false; st.health = Math.min(st.health, maxHealth(st)); dirty(); save(); render(true); onChange(); return true; },
+    toCoins(sp, coins = 10) { const st = statsOf(sp), dew = coins * DEW_PER_COIN; if (!st) return false; if (S.dew < dew) { notify('Not enough Dewdrops.', `💧${dew} needed.`); return false; } S.dew -= dew; addCoins(st, coins); dirty(); save(); render(true); onChange(); return true; },
+    toDew(sp, coins = 10) { const st = statsOf(sp); if (!st || st.coins < coins) { notify(`${sp ? sp.name : 'This Sprout'} doesn't have ${coins} coins.`); return false; } addCoins(st, -coins); S.dew += coins * (DEW_PER_COIN - 2); dirty(); save(); render(true); onChange(); return true; },
+  };
+  let shopFor = null;
   // Pet / Poke / Feed from the View Sprout bar (that bar already plays the cheer + voice)
   function careFromView(sp, kind) {
     const st = statsOf(sp); if (!st) return false;
@@ -318,7 +331,7 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
   let lastHtml = '', bodyEl = panel.querySelector('#sgBody'), selSlot = null;
   function bagHtml(sp, st) {
     const B = BAGS[st.bag.type], n = bagSlots(st), next = BAG_ORDER[BAG_ORDER.indexOf(st.bag.type) + 1], sel = selSlot && selSlot.key === sp.key ? selSlot.i : -1;
-    let h = `<div class="sg-bagh">${B.icon} ${B.name} · ${st.bag.items.length}/${n} slots${next ? ` <button data-a="bagup" ${S.dew < BAGS[next].cost ? 'disabled' : ''}>⬆ ${BAGS[next].icon} ${BAGS[next].name} 💧${BAGS[next].cost}</button>` : ''}</div><div class="sg-slots">`;
+    let h = `<div class="sg-bagh">${B.icon} ${B.name} · ${st.bag.items.length}/${n} slots${next ? ` <button data-a="bagup" ${(st.coins || 0) < BAGS[next].cost ? 'disabled' : ''}>⬆ ${BAGS[next].icon} ${BAGS[next].name} 🪙${BAGS[next].cost}</button>` : ''}</div><div class="sg-slots">`;
     for (let i = 0; i < n; i++) { const it = st.bag.items[i]; h += it ? `<button class="sg-slot${i === sel ? ' on' : ''}" data-a="slot:${i}" title="${esc(itemName(it))}">${itemIcon(it)}<small>${it.n}</small></button>` : '<span class="sg-slot empty"></span>'; }
     h += '</div>';
     const it = sel >= 0 && st.bag.items[sel];
@@ -341,13 +354,13 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
         const doing = sk === 'grill' ? 'off to catch a meal' : sk === 'water' ? 'off for a drink' : sk === 'sleep' ? 'needs a nap' : '';
         h += `<div class="sg-card" data-k="${esc(sp.key)}"><div class="sg-top"><img src="${ICON(SEEDS[sp.seed].icon)}" alt=""><div><div class="sg-name">${esc(sp.name)}${st.hybrid ? '<span class="sg-tag">HYBRID</span>' : ''}</div>
           <div class="sg-sub">${esc(sp.variety || varietyName(sp.seed, sp.vita))} · ${E.icon} ${E.element} · ${E.cls}</div></div>
-          <div class="sg-lv">Lv ${st.level}<div class="sg-mood">${me} ${mn}${fav ? ' · boosted' : ''}</div></div></div>
+          <div class="sg-lv">Lv ${st.level} · ${COIN.icon}${Math.floor(st.coins)}<div class="sg-mood">${me} ${mn}${fav ? ' · boosted' : ''}</div></div></div>
           <div class="sg-bars">${bar('EXP', st.exp, expNeed(st.level), 'exp')}${bar('Health', st.health, maxHealth(st), 'health')}${bar('Hunger', st.hunger, 100, 'hunger')}${bar('Thirst', st.thirst, 100, 'thirst')}${bar('Energy', st.energy, 100, 'energy')}${bar('Happy', st.happy, 100, 'happy')}</div>
           <div class="sg-acts"><button data-a="feed:leaf" ${S.food.leaf > 0 ? '' : 'disabled'}>🥬 Leaf Mash ×${S.food.leaf}</button><button data-a="feed:nectar" ${S.food.nectar > 0 ? '' : 'disabled'}>🍯 Nectar ×${S.food.nectar}</button>
           <button data-a="water" ${cooling(sp, 'water', 20) ? 'disabled' : ''}>💧 Water${cooling(sp, 'water', 20) ? ' ' + cooling(sp, 'water', 20) + 's' : ''}</button><button data-a="pet" ${cooling(sp, 'pet', 15) ? 'disabled' : ''}>❤️ Pet${cooling(sp, 'pet', 15) ? ' ' + cooling(sp, 'pet', 15) + 's' : ''}</button>
-          ${S.food.tonic > 0 ? `<button data-a="tonic">🧪 Tonic ×${S.food.tonic}</button>` : ''}<button data-a="explore">🧭 Explore</button><button data-a="view">👀 View</button><button data-a="release">Release</button></div>
+          ${S.food.tonic > 0 ? `<button data-a="tonic">🧪 Tonic ×${S.food.tonic}</button>` : ''}<button data-a="profile">📇 Profile</button><button data-a="explore">🧭 Explore</button><button data-a="view">👀 View</button><button data-a="release">Release</button></div>
           ${bagHtml(sp, st)}
-          <div class="sg-tal">${(() => { const P = persLabel(st); const fr = garden.list.filter((o) => o !== sp && trustOf(st, o.key) > 0).map((o) => `${esc(o.name)} ❤️ ${Math.round(trustOf(st, o.key))}`); return `<b>${P.emoji} ${P.name}</b>${st.pers && st.pers.stage < 2 ? ' (still growing)' : ''}${fr.length ? ' · Trust: ' + fr.join(', ') : ''}<br>`; })()}Talents: ${st.talents.map(esc).join(' · ')} · seeds dropped ${st.seedsMade} · fish ${st.fish}${doing ? ` · <b>${doing}</b>` : ''}${st.parents ? ` · parents ${st.parents.map(esc).join(' × ')}` : ''}<br>Loves ${E.likes}.</div></div>`;
+          <div class="sg-tal">${(() => { const P = persLabel(st); const fr = garden.list.filter((o) => o !== sp && trustOf(st, o.key) > 0).map((o) => `${esc(o.name)} ❤️ ${Math.round(trustOf(st, o.key))}`); return `<b>${P.emoji} ${P.name}</b>${st.pers && st.pers.stage < 2 ? ' (still growing)' : ''}${fr.length ? ' · Trust: ' + fr.join(', ') : ''}<br>`; })()}${(() => { const A = abilityOf(sp.vita); return `Ability: <b>${A.icon} ${A.name} Lv${st.abil.lvl}</b> · `; })()}Talents: ${st.talents.map(esc).join(' · ')} · seeds dropped ${st.seedsMade} · fish ${st.fish}${doing ? ` · <b>${doing}</b>` : ''}${st.parents ? ` · parents ${st.parents.map(esc).join(' × ')}` : ''}<br>Loves ${E.likes}.</div></div>`;
       }
       if (garden.list.length && garden.list.length < garden.max) h += `<button class="sg-btn pri" data-a="plantmenu" style="width:100%">🌱 Plant another Sprout (${garden.list.length}/${garden.max})</button>`;
     } else if (tab === 'bag') {
@@ -360,9 +373,15 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
     } else if (tab === 'shop') {
       const row = (img, name, sub, cat, id, cost) => `<div class="sg-row">${img}<span>${name} <small>${sub}</small></span><button class="sg-btn" data-a="buy:${cat}:${id}" ${S.dew < cost ? 'disabled' : ''}>💧 ${cost}</button></div>`;
       h += `<div class="sg-help">Earn Dewdrops when your Sprouts catch cloud fish (+5), level up (+20 or more) and cross (+30).</div>`;
+      const ready = garden.list.filter((x) => x.ready); const who = ready.find((x) => x.key === shopFor) || ready[0];
+      if (who) { const wst = statsOf(who); shopFor = who.key;
+        h += `<div class="sg-h">${COIN.icon} Cloud Coins · gear</div><div class="sg-help">Each Sprout has its own purse. Coins come from the Lowlands: foes, chests, quests and selling to Pipcap.</div>`;
+        h += `<div class="sg-acts" style="margin-bottom:8px">${ready.map((x) => `<button data-a="shopfor:${esc(x.key)}" ${x === who ? 'style="background:linear-gradient(120deg,#fde68a,#f9a8d4);color:#6b2350"' : ''}>${esc(x.name)} ${COIN.icon}${Math.floor(statsOf(x).coins)}</button>`).join('')}</div>`;
+        h += Object.entries(GEAR).filter(([, G]) => !G.find).map(([id, G]) => { const own = wst.owned.includes(id); return `<div class="sg-row"><b style="font-size:22px;width:30px;text-align:center">${G.icon}</b><span>${G.name} <small>${SLOTS[G.slot].name} · ${G.desc}</small></span>${own ? '<b class="sg-cnt">✓</b>' : `<button class="sg-btn" data-a="gear:${id}" ${wst.coins < G.cost ? 'disabled' : ''}>${COIN.icon} ${G.cost}</button>`}</div>`; }).join('');
+        { const B = BAGS[wst.bag.type], nx = BAG_ORDER[BAG_ORDER.indexOf(wst.bag.type) + 1]; h += `<div class="sg-row"><b style="font-size:22px;width:30px;text-align:center">${nx ? BAGS[nx].icon : B.icon}</b><span>${nx ? BAGS[nx].name : B.name} <small>${nx ? `bag upgrade · ${BAGS[nx].slots} slots` : 'biggest bag'}</small></span>${nx ? `<button class="sg-btn" data-a="shopbag" ${wst.coins < BAGS[nx].cost ? 'disabled' : ''}>${COIN.icon} ${BAGS[nx].cost}</button>` : '<b class="sg-cnt">✓</b>'}</div>`; }
+        h += `<div class="sg-row"><b style="font-size:22px;width:30px;text-align:center">💱</b><span>Exchange <small>💧${10 * DEW_PER_COIN} → ${COIN.icon}10 · ${COIN.icon}10 → 💧${10 * (DEW_PER_COIN - 2)}</small></span><button class="sg-btn" data-a="xcoin" ${S.dew < 10 * DEW_PER_COIN ? 'disabled' : ''}>→${COIN.icon}</button><button class="sg-btn" data-a="xdew" ${wst.coins < 10 ? 'disabled' : ''}>→💧</button></div>`; }
       h += `<div class="sg-h">Treats</div>` + Object.entries(SHOP.food).map(([k, f]) => row(`<b style="font-size:22px;width:30px;text-align:center">${f.icon}</b>`, f.name, `you have ${S.food[k] || 0}`, 'food', k, f.cost)).join('');
       h += `<div class="sg-h">Meds</div>` + Object.entries(MEDS).map(([k, m]) => row(`<b style="font-size:22px;width:30px;text-align:center">${m.icon}</b>`, m.name, `+${m.heal} health · you have ${(S.meds && S.meds[k]) || 0}`, 'meds', k, m.cost)).join('');
-      h += `<div class="sg-help">Bigger bags: upgrade a Sprout's bag from its card (Sprouts tab), or find one in the Lowlands.</div>`;
       h += `<div class="sg-h">Vitamix</div>` + Object.entries(SHOP.vitas).map(([k, c]) => row(`<img src="${ICON(VITAS[k].icon)}" alt="">`, VITAS[k].name, `you have ${S.vitas[k] || 0}`, 'vitas', k, c)).join('');
       h += `<div class="sg-h">Seeds</div>` + Object.entries(SHOP.seeds).map(([k, c]) => row(`<img src="${ICON(SEEDS[k].icon)}" alt="">`, SEEDS[k].name, `you have ${S.seeds[k] || 0}`, 'seeds', k, c)).join('');
     } else if (tab === 'cross') {
@@ -385,6 +404,9 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
     else if (a === 'tonic' && sp) act.tonic(sp);
     else if (a === 'view' && sp) { setOpen(false); onViewSprout(sp); }
     else if (a === 'explore' && sp) { setOpen(false); onExplore(sp); }
+    else if (a === 'profile' && sp) { onProfile(sp); }
+    else if (a.startsWith('shopfor:')) { shopFor = a.slice(8); render(true); }
+    else if (a.startsWith('gear:') || a === 'shopbag' || a === 'xcoin' || a === 'xdew') { const w = garden.list.find((x) => x.key === shopFor); if (w) { if (a === 'shopbag') bagOps.upgrade(w); else if (a === 'xcoin') coinOps.toCoins(w); else if (a === 'xdew') coinOps.toDew(w); else coinOps.buyGear(w, a.slice(5)); } }
     else if (a.startsWith('slot:') && sp) { const i = +a.slice(5); selSlot = selSlot && selSlot.key === sp.key && selSlot.i === i ? null : { key: sp.key, i }; render(true); }
     else if (a === 'bstore' && sp && selSlot) { bagOps.store(sp, selSlot.i); selSlot = null; render(true); }
     else if (a === 'buse' && sp && selSlot) { bagOps.use(sp, selSlot.i); selSlot = null; render(true); }
@@ -401,5 +423,5 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && panelOpen) setOpen(false); });
   if (S.awayMins > 5 && Object.keys(S.stats).length) setTimeout(() => notify('Welcome back!', `You were away ${S.awayMins >= 60 ? Math.round(S.awayMins / 60) + ' h' : Math.round(S.awayMins) + ' min'}. Check on your Sprouts in the Garden.`), 2500);
   badge();
-  return { state: () => S, statsOf, bagOps, itemIcon, itemName, careFromView, onEvent, onRemove, update, plant, plantCross, cross, canCross, buy, act, setOpen, isOpen: () => panelOpen, render, gainExp, mood, favoured, save, seek };
+  return { state: () => S, statsOf, bagOps, coinOps, itemIcon, itemName, careFromView, onEvent, onRemove, update, plant, plantCross, cross, canCross, buy, act, setOpen, isOpen: () => panelOpen, render, gainExp, mood, favoured, save, seek };
 }

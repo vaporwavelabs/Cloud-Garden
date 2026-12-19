@@ -9,7 +9,7 @@ import { ELEMENTS } from './garden-game.js';
 const ICON = (n) => new URL('../icons/' + n + '.png', import.meta.url).href;
 const SEED_COL = { moss: '#7a8f3a', ember: '#c4532b', glow: '#2f9fb0', pearl: '#f5cfe0', frost: '#a87a4a' };
 const SHOOT_COL = { moss: '#8fe14b', ember: '#ff8a3d', glow: '#7fe8e0', pearl: '#ffb3cf', frost: '#c9f0ff' };
-const VITA_COL = { sun: '#ffc83d', moon: '#a9b8ff', thunder: '#ffe14d', rainbow: '#ff9ff3' };
+const VITA_COL = { sun: '#ffc83d', moon: '#a9b8ff', thunder: '#ffe14d', rainbow: '#ff9ff3', nimbus: '#cfeaff' };
 const STEPS = [['seed', 'Seed'], ['vita', 'Vitamix'], ['dig', 'Dig'], ['shake', 'Shake'], ['water', 'Water']];
 const AVOID = [{ x: -0.621, z: 1.177, r: 0.36 }];             // spring pool (island-local)
 const STREAM = { a: [-0.666, 1.266], b: [-1.077, 2.090], r: 0.18 };

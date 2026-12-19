@@ -28,15 +28,16 @@ export const VITAS = {
   moon:    { name: 'Moondew',  pitch: 0.88, speed: 0.72, wobble:  0.18, brightness: -0.16, timbre: -0.06, volume: 0.78, staccato: -0.12, melodic: 0.15 },
   thunder: { name: 'Thunder',  pitch: 0.97, speed: 1.12, wobble:  0.04, brightness: 0.02, timbre: 0.22, volume: 1.0,  staccato: 0.22, melodic: 0 },
   rainbow: { name: 'Rainbow',  pitch: 1.04, speed: 1.00, wobble:  0.06, brightness: 0.10, timbre: 0.04, volume: 0.96, staccato: 0.0,  melodic: 0.85 },
+  nimbus:  { name: 'Nimbus',   pitch: 1.06, speed: 0.86, wobble:  0.22, brightness: 0.04, timbre: -0.04, volume: 0.86, staccato: -0.08, melodic: 0.4 },
 };
 
 // Same variety names as ui/sprouts.js, so a seed+vita pair always maps to one voice identity.
 export const VARIETY_NAMES = {
-  moss:  { sun: 'Sunsprig',      moon: 'Moonmoss',   thunder: 'Stormfern',    rainbow: 'Prismoss' },
-  ember: { sun: 'Blazebean',     moon: 'Emberwisp',  thunder: 'Sparkbean',    rainbow: 'Fire Opal' },
-  glow:  { sun: 'Toadstool Tot', moon: 'Lumishroom', thunder: 'Zap Puffball', rainbow: 'Candycap' },
-  pearl: { sun: 'Sunpetal',      moon: 'Moonlily',   thunder: 'Rain Lily',    rainbow: 'Opaline' },
-  frost: { sun: 'Slushbud',      moon: 'Aurora Nut', thunder: 'Hailstone',    rainbow: 'Crystalline' },
+  moss:  { sun: 'Sunsprig',      moon: 'Moonmoss',   thunder: 'Stormfern',    rainbow: 'Prismoss', nimbus: 'Mistfern' },
+  ember: { sun: 'Blazebean',     moon: 'Emberwisp',  thunder: 'Sparkbean',    rainbow: 'Fire Opal', nimbus: 'Smokebean' },
+  glow:  { sun: 'Toadstool Tot', moon: 'Lumishroom', thunder: 'Zap Puffball', rainbow: 'Candycap', nimbus: 'Fogcap' },
+  pearl: { sun: 'Sunpetal',      moon: 'Moonlily',   thunder: 'Rain Lily',    rainbow: 'Opaline', nimbus: 'Cloudpetal' },
+  frost: { sun: 'Slushbud',      moon: 'Aurora Nut', thunder: 'Hailstone',    rainbow: 'Crystalline', nimbus: 'Snowpuff' },
 };
 
 export const SEED_ALIASES = {
@@ -51,6 +52,7 @@ export const VITA_ALIASES = {
   moon: 'moon', moondew: 'moon',
   thunder: 'thunder',
   rainbow: 'rainbow',
+  nimbus: 'nimbus', cloud: 'nimbus',
 };
 
 // Moods the rest of the app should call. Aliases resolve to a canonical name.

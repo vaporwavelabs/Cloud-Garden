@@ -350,10 +350,16 @@
     lsSet('cg.p.' + idx.current, JSON.stringify(snapshot()));
     mount(to); idx.current = to; idx.at = Date.now(); saveIdx();
   })();
+  // a backup file loaded on the last page: put it in place before the game reads anything
+  (function () {
+    var s = lsGet('cg.import'); if (!s) return;
+    try { localStorage.removeItem('cg.import'); } catch (e) {}
+    try { if (applyCloud(JSON.parse(s))) { idx.at = Date.now(); saveIdx(); B.imported = true; } } catch (e) {}
+  })();
   function persist(force) {                     // the live sg.* keys -> the current player's saved copy
     var snap = JSON.stringify(snapshot());
     if (!force && snap === lastSnap) return;
-    lastSnap = snap; lsSet('cg.p.' + idx.current, snap);
+    lastSnap = snap; lsSet('cg.p.' + idx.current, snap); B.savedAt = Date.now();
     var me = find(idx.current); if (me) me.last = Date.now();
     idx.at = Date.now(); saveIdx(); queueCloud();
   }
@@ -375,6 +381,16 @@
       var p = { id: newId(), name: cleanName(name), created: Date.now(), last: Date.now() };
       switching = true; idx.list.push(p); lsSet('cg.p.' + p.id, '{}'); idx.at = Date.now(); saveIdx(); lsSet('cg.switch', p.id); reloadSoon();
     },
+  };
+  // backups: the whole save (every player on this device) as one JSON file, and back
+  P.savedAt = function () { return B.savedAt || 0; };
+  P.cloudOn = function () { return !!cloud.ok; };
+  P.saveNow = function () { persist(true); return flushCloud(); };
+  P.exportAll = function () { persist(true); var b = cloudBlob(); b.app = 'cloud-garden'; b.exported = Date.now(); return b; };
+  P.importAll = function (d) {
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return false; } }
+    if (!d || d.v !== 1 || !d.idx || !Array.isArray(d.idx.list) || !d.idx.list.length || !d.data) return false;
+    persist(true); switching = true; lsSet('cg.import', JSON.stringify(d)); reloadSoon(); return true;
   };
   // island level: the player's choice (sg.level) within what their Sprouts have unlocked (sg.envLevel); ?level=N forces one
   P.unlocked = function () { if (DEV_UNLOCK_ALL) return MAX_LEVEL; var u = +readJSON('sg.envLevel', 1) || 1; return Math.max(1, Math.min(MAX_LEVEL, u)); };

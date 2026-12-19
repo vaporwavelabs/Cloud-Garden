@@ -53,9 +53,9 @@ export function addTrust(a, ka, b, kb, n, back = n) {
 // ---------------------------------------------------------------- bags
 export const BAGS = {
   pouch: { name: 'Pouch', slots: 4, cost: 0, icon: '👝' },
-  satchel: { name: 'Satchel', slots: 6, cost: 90, icon: '👜' },
-  backpack: { name: 'Backpack', slots: 9, cost: 220, icon: '🎒' },
-  explorer: { name: 'Explorer Pack', slots: 12, cost: 480, icon: '🧳' },
+  satchel: { name: 'Satchel', slots: 6, cost: 30, icon: '👜' },
+  backpack: { name: 'Backpack', slots: 9, cost: 75, icon: '🎒' },
+  explorer: { name: 'Explorer Pack', slots: 12, cost: 160, icon: '🧳' },
 };
 export const BAG_ORDER = ['pouch', 'satchel', 'backpack', 'explorer'];
 export const MEDS = { balm: { name: 'Dew Balm', icon: '🩹', heal: 40, cost: 30 } };
@@ -63,7 +63,7 @@ const CAP = (it) => (it.k === 'dew' ? 50 : 5);
 export function bagSlots(st) { return BAGS[(st.bag && st.bag.type) || 'pouch'].slots; }
 export function bagUsed(st) { return st.bag ? st.bag.items.length : 0; }
 /** How many of this item would fit. */
-export function bagRoom(st, item) { const b = st.bag; let room = 0; for (const it of b.items) if (it.k === item.k && it.id === item.id) room += CAP(it) - it.n; room += (bagSlots(st) - b.items.length) * CAP(item); return room; }
+export function bagRoom(st, item) { if (item.k === 'coin' || item.k === 'gear' || item.k === 'bag') return 99; const b = st.bag; let room = 0; for (const it of b.items) if (it.k === item.k && it.id === item.id) room += CAP(it) - it.n; room += (bagSlots(st) - b.items.length) * CAP(item); return room; }
 /** Add an item {k, id, n}; returns how many did NOT fit. */
 export function bagAdd(st, item) {
   const b = st.bag; let n = item.n || 1;
