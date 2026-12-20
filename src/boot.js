@@ -497,6 +497,17 @@
     });
   }
 
+  // The fetched bundle runs from a blob: URL (no second download). A host whose CSP leaves blob: out of script-src (Study Buddy)
+  // refuses that, so fall back to importing the same file by its own address, which 'self' allows (the HTTP cache usually has it).
+  function importCode(buf) {
+    var url = URL.createObjectURL(new Blob([buf], { type: 'text/javascript' }));
+    return import(url).catch(function (e) {
+      if (!/dynamically imported|module script|Importing a module/i.test(String(e && e.message || ''))) throw e;   // a real error inside the game: don't run it twice
+      B.early.push('blob import refused, loading app.js directly: ' + String(e && e.message || e));
+      return import(new URL(APP + '?v=' + VERSION, location.href).href);
+    }).finally(function () { try { URL.revokeObjectURL(url); } catch (e) {} });
+  }
+
   // ---------------------------------------------------------------- start: code first, then the island
   function start() {
     B.stage = 'code';
@@ -510,7 +521,7 @@
         if (buf.byteLength > 200000 && secs > 0.25) { net.kbps = net.kbps || buf.byteLength / 1000 / secs; lsSet('cg.kbps', String(Math.round(net.kbps))); }
         return levelPicked.then(pickIsland).then(function (lite) {
           B.lite = lite; B.islandUrl = lite ? MODELS.lite : MODELS.full; B.stage = 'island';
-          return P.ready.then(function () { gameStarted = true; renderWho(); return import(URL.createObjectURL(new Blob([buf], { type: 'text/javascript' }))); });
+          return P.ready.then(function () { gameStarted = true; renderWho(); return importCode(buf); });
         });
       });
     code.catch(function (e) {

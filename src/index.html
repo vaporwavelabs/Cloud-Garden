@@ -181,7 +181,7 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = 'f107114434';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = 'b63ee00a99';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' }, 3: { full: './floating_island_l3.gltf', lite: './floating_island_l3_lite.gltf' } };
@@ -663,6 +663,17 @@
     });
   }
 
+  // The fetched bundle runs from a blob: URL (no second download). A host whose CSP leaves blob: out of script-src (Study Buddy)
+  // refuses that, so fall back to importing the same file by its own address, which 'self' allows (the HTTP cache usually has it).
+  function importCode(buf) {
+    var url = URL.createObjectURL(new Blob([buf], { type: 'text/javascript' }));
+    return import(url).catch(function (e) {
+      if (!/dynamically imported|module script|Importing a module/i.test(String(e && e.message || ''))) throw e;   // a real error inside the game: don't run it twice
+      B.early.push('blob import refused, loading app.js directly: ' + String(e && e.message || e));
+      return import(new URL(APP + '?v=' + VERSION, location.href).href);
+    }).finally(function () { try { URL.revokeObjectURL(url); } catch (e) {} });
+  }
+
   // ---------------------------------------------------------------- start: code first, then the island
   function start() {
     B.stage = 'code';
@@ -676,7 +687,7 @@
         if (buf.byteLength > 200000 && secs > 0.25) { net.kbps = net.kbps || buf.byteLength / 1000 / secs; lsSet('cg.kbps', String(Math.round(net.kbps))); }
         return levelPicked.then(pickIsland).then(function (lite) {
           B.lite = lite; B.islandUrl = lite ? MODELS.lite : MODELS.full; B.stage = 'island';
-          return P.ready.then(function () { gameStarted = true; renderWho(); return import(URL.createObjectURL(new Blob([buf], { type: 'text/javascript' }))); });
+          return P.ready.then(function () { gameStarted = true; renderWho(); return importCode(buf); });
         });
       });
     code.catch(function (e) {
