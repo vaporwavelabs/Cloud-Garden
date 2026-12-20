@@ -23,6 +23,23 @@ export const SEEDS = {
 };
 export const ORDERS = { gather: { icon: '🪓', name: 'Gather' }, defend: { icon: '🛡️', name: 'Defend' }, patrol: { icon: '🚩', name: 'Patrol' }, follow: { icon: '🐾', name: 'Follow' } };
 
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...o });
+/** a battle seed: Sprig or Pod. userData.body / ring for animation. */
+export function seedMesh(type) {
+  const T = SEEDS[type], g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), mat(T.col)); body.scale.set(1, type === 'pod' ? 1.25 : 1.1, 1); body.position.y = 0.3; g.add(body);
+  const eyeM = new THREE.MeshBasicMaterial({ color: '#1d1430' }); for (const sx of [-0.08, 0.08]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), eyeM); e.position.set(sx, 0.36, 0.21); g.add(e); }
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(T.leaf)); leaf.scale.set(1.5, 0.3, 0.7); leaf.position.set(0.06, 0.62, 0); leaf.rotation.z = -0.5; g.add(leaf);
+  if (type === 'sprig') { if (!seedMesh.cap) seedMesh.cap = mat('#5a3a20'); const cap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), seedMesh.cap); cap.position.y = 0.4; g.add(cap);
+    const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 4), mat('#c9a76a')); spear.position.set(0.26, 0.35, 0.05); spear.rotation.x = 0.4; g.add(spear); }
+  else { const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.02, 5, 10), eyeM); mouth.position.set(0, 0.25, 0.235); g.add(mouth); }
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.34, 20), new THREE.MeshBasicMaterial({ color: '#7fd3ff', transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; g.add(ring);
+  g.traverse((o) => { if (o.isMesh && o !== ring) o.castShadow = true; });
+  g.userData = { body, ring };
+  return g;
+}
+
+
 const CSS = `
 #exp .rts-bar{position:absolute;left:50%;transform:translateX(-50%);top:calc(150px + env(safe-area-inset-top));display:none;align-items:center;gap:8px;padding:6px 12px;font-weight:900;font-size:13px;pointer-events:auto;white-space:nowrap;color:#3b3355}
 #exp.play .rts-bar.on{display:flex}
@@ -73,7 +90,6 @@ export function createRTS(api) {
   const costTxt = (cost) => Object.keys(cost).map((r) => `${RES[r].icon}${cost[r]}`).join(' ');
 
   // ------------------------------------------------------------------ meshes
-  const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...o });
   function nodeMesh(kind) {
     const g = new THREE.Group();
     if (kind === 'twig') { const m = mat('#8a5a2b'); for (let i = 0; i < 7; i++) { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.0, 5), m); s.rotation.z = Math.PI / 2 + (Math.random() - 0.5) * 0.5; s.rotation.y = Math.random() * 3; s.position.set((Math.random() - 0.5) * 0.4, 0.08 + (i % 3) * 0.09, (Math.random() - 0.5) * 0.4); s.castShadow = true; g.add(s); } }
@@ -101,20 +117,6 @@ export function createRTS(api) {
     g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     return g;
   }
-  function seedMesh(type) {
-    const T = SEEDS[type], g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), mat(T.col)); body.scale.set(1, type === 'pod' ? 1.25 : 1.1, 1); body.position.y = 0.3; g.add(body);
-    const eyeM = new THREE.MeshBasicMaterial({ color: '#1d1430' }); for (const sx of [-0.08, 0.08]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), eyeM); e.position.set(sx, 0.36, 0.21); g.add(e); }
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(T.leaf)); leaf.scale.set(1.5, 0.3, 0.7); leaf.position.set(0.06, 0.62, 0); leaf.rotation.z = -0.5; g.add(leaf);
-    if (type === 'sprig') { if (!seedMesh.cap) seedMesh.cap = mat('#5a3a20'); const cap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), seedMesh.cap); cap.position.y = 0.4; g.add(cap);
-      const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 4), mat('#c9a76a')); spear.position.set(0.26, 0.35, 0.05); spear.rotation.x = 0.4; g.add(spear); }
-    else { const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.02, 5, 10), eyeM); mouth.position.set(0, 0.25, 0.235); g.add(mouth); }
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.34, 20), new THREE.MeshBasicMaterial({ color: '#7fd3ff', transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; g.add(ring);
-    g.traverse((o) => { if (o.isMesh && o !== ring) o.castShadow = true; });
-    g.userData = { body, ring };
-    return g;
-  }
-
   // ------------------------------------------------------------------ setup (Seedfield map only)
   function setup() {
     C = null; const E = api.E(); if (!E || !E.R.rts) { sync(); return; }

@@ -1,0 +1,356 @@
+// Squads: battle prototype (Thalrex, 2026-12-20).
+//
+// Every Sprout on the trip can command 1–10 soldier seeds (Sprigs up close, Pods from range).
+//  - Pick soldiers one by one (tap a chip), or as a group: All, Sprigs, Pods, or saved groups A and B (hold to save).
+//  - Orders for the picked soldiers: Follow their Sprout, Hold here, Attack (march on a spot or the nearest known
+//    enemy camp, fighting on the way) and Recon (scouts run into the fog to uncover the map).
+//  - Tap the mini map to send the picked soldiers there.
+//  - Fog of war: the mini map starts dark. Sprouts and soldiers uncover what they see; Recon scouts see further.
+//    Resources (seed caches, dew pools, coin stashes) and Seed Rot camps show only once uncovered, and foes only
+//    while someone can see them.
+//  - Soldiers earn XP from hits and kills and level up (Lv 1–5: more health, harder hits). A fallen soldier regrows
+//    at its Sprout after a short while, as a new Lv 1 seed.
+// Runs on maps with R.battle (the 🧪 Battle Lab dev level). Nothing here is saved yet: it is a prototype.
+import * as THREE from 'three';
+import { SEEDS, seedMesh } from './rts.js';
+
+export const SQUAD_MAX = 10;
+const LV_XP = [0, 20, 55, 105, 170];          // xp needed for Lv 1..5
+const REGROW = 14;                             // seconds until a fallen soldier regrows
+const SQ_ORDERS = { follow: { icon: '🐾', name: 'Follow' }, hold: { icon: '🛡️', name: 'Hold' }, attack: { icon: '⚔️', name: 'Attack' }, recon: { icon: '🔭', name: 'Recon' } };
+const CACHES = { seeds: { icon: '🌰', name: 'Seed cache', col: '#c9a76a', desc: 'regrows every fallen soldier' }, dew: { icon: '💧', name: 'Dew pool', col: '#7fd3ff', desc: 'heals the squad' }, coins: { icon: '🪙', name: 'Coin stash', col: '#ffd24d', desc: '+25 coins' } };
+const CMD_COL = ['#7fd3ff', '#ff9ec7', '#c6f27a'];
+
+const CSS = `
+#exp .sq-bar{position:absolute;left:calc(12px + env(safe-area-inset-left));top:calc(148px + env(safe-area-inset-top));display:none;flex-direction:column;gap:4px;align-items:flex-start;pointer-events:auto;width:min(84vw,340px)}
+#exp.play .sq-bar.on{display:flex}
+#exp .sq-row{display:flex;gap:3px;flex-wrap:wrap}
+#exp .sq-chip{font:inherit;position:relative;width:30px;height:34px;border-radius:9px;border:2px solid rgba(255,255,255,.9);background:rgba(255,255,255,.72);color:#3b3355;cursor:pointer;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+#exp .sq-chip b{font-size:13px}#exp .sq-chip small{font-size:9px;font-weight:900}
+#exp .sq-chip i{position:absolute;left:3px;right:3px;bottom:2px;height:3px;border-radius:2px;background:#34d399;transform-origin:left}
+#exp .sq-chip.sel{background:linear-gradient(135deg,#c6f27a,#7fd3ff);box-shadow:0 0 0 2px #3b3355}
+#exp .sq-chip.dead{opacity:.55;background:rgba(230,225,240,.8)}
+#exp .sq-chip.dead b{filter:grayscale(1)}
+#exp .sq-grp,#exp .sq-ord{font:inherit;font-weight:900;font-size:11px;border:2px solid rgba(255,255,255,.95);border-radius:12px;padding:3px 7px;background:rgba(255,255,255,.78);color:#3b3355;cursor:pointer;line-height:1.1;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#exp .sq-ord{display:flex;flex-direction:column;align-items:center;min-width:48px}#exp .sq-ord b{font-size:14px}
+#exp .sq-grp.on,#exp .sq-ord.on{background:linear-gradient(135deg,#c6f27a,#7fd3ff)}
+#exp .sq-grp.set{border-color:#7cc84a}
+#exp .sq-map{position:absolute;right:calc(10px + env(safe-area-inset-right));top:calc(300px + env(safe-area-inset-top));width:84px;height:184px;border-radius:12px;border:2px solid rgba(255,255,255,.95);box-shadow:0 4px 14px rgba(40,30,60,.3);display:none;pointer-events:auto;touch-action:none;background:#1d1626}
+#exp.play .sq-map.on{display:block}
+#exp .sq-map-tip{position:absolute;right:calc(10px + env(safe-area-inset-right));top:calc(488px + env(safe-area-inset-top));width:88px;font-size:9.5px;font-weight:800;text-align:center;color:#3b3355;background:rgba(255,255,255,.75);border-radius:8px;padding:2px 3px;display:none;pointer-events:none}
+#exp.play .sq-map-tip.on{display:block}
+#exp.sq-on .exp-feed{top:calc(270px + env(safe-area-inset-top))}
+#exp .sq-dev{font:inherit;font-weight:900;font-size:11px;border:2px dashed #b89cff;border-radius:12px;padding:4px 8px;background:rgba(255,255,255,.78);color:#5b3fa0;cursor:pointer}
+`;
+
+/** api: the Lowlands' shared helpers (same shape as the camp's) plus coins(m, n). */
+export function createSquads(api) {
+  const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+  const hud = api.ui.querySelector('.exp-hud');
+  const bar = document.createElement('div'); bar.className = 'sq-bar'; hud.appendChild(bar);
+  const map = document.createElement('canvas'); map.className = 'sq-map'; map.width = 184; map.height = 400; hud.appendChild(map);
+  const tip = document.createElement('div'); tip.className = 'sq-map-tip'; tip.textContent = 'Tap the map: send picked soldiers'; hud.appendChild(tip);
+  let Q = null;   // the live battle state for this trip
+
+  // ------------------------------------------------------------------ fog grid
+  const X0 = -30, X1 = 30, Z0 = 8, CELL = 2;
+  const gx = (x) => Math.floor((x - X0) / CELL), gz = (z) => Math.floor((Z0 - z) / CELL);
+  function reveal(x, z, r) {
+    const W = Q.fogW, H = Q.fogH, c0 = Math.max(0, gx(x - r)), c1 = Math.min(W - 1, gx(x + r)), r0 = Math.max(0, gz(z + r)), r1 = Math.min(H - 1, gz(z - r));
+    for (let j = r0; j <= r1; j++) for (let i = c0; i <= c1; i++) { const cx = X0 + (i + 0.5) * CELL, cz = Z0 - (j + 0.5) * CELL; if ((cx - x) ** 2 + (cz - z) ** 2 <= r * r) { if (!Q.fog[j * W + i]) { Q.fog[j * W + i] = 1; Q.newSeen++; } } }
+  }
+  const seenAt = (x, z) => { const i = gx(x), j = gz(z); return i >= 0 && j >= 0 && i < Q.fogW && j < Q.fogH && Q.fog[j * Q.fogW + i] === 1; };
+
+  // ------------------------------------------------------------------ meshes
+  const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });
+  function nestMesh() {
+    const g = new THREE.Group();
+    const mound = new THREE.Mesh(new THREE.SphereGeometry(1.5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#3a2b3d', { flatShading: true })); mound.scale.y = 0.6; g.add(mound);
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 1.6, 7), mat('#2a2030', { flatShading: true })); stump.position.y = 1.1; stump.rotation.z = 0.12; g.add(stump);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, sp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.9, 5), mat('#4d5a2a')); sp.position.set(Math.cos(a) * 1.0, 0.5, Math.sin(a) * 1.0); sp.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); g.add(sp); }
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), new THREE.MeshStandardMaterial({ color: '#b6ff5c', emissive: '#7ad12a', emissiveIntensity: 1.2 })); glow.position.set(0, 1.5, 0.35); g.add(glow);
+    const cm = new THREE.MeshStandardMaterial({ color: '#16121c', roughness: 1, transparent: true, opacity: 0.88 }), cloud = new THREE.Group();
+    for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.5 + (i % 3) * 0.15, 10, 8), cm); b.position.set((i - 3) * 0.45, Math.sin(i * 1.7) * 0.15, Math.cos(i * 2.3) * 0.3); cloud.add(b); }
+    cloud.position.y = 3.6; g.add(cloud);
+    const hb = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.14), new THREE.MeshBasicMaterial({ color: '#ff5a6e', depthTest: false })); hb.position.y = 2.6; hb.renderOrder = 11; hb.visible = false; g.add(hb);
+    g.traverse((o) => { if (o.isMesh && o !== hb) o.castShadow = true; });
+    g.userData = { cloud, glow, hb }; return g;
+  }
+  function cacheMesh(kind) {
+    const g = new THREE.Group(), C = CACHES[kind];
+    if (kind === 'dew') { const pool = new THREE.Mesh(new THREE.CircleGeometry(0.7, 20), new THREE.MeshStandardMaterial({ color: '#7fd3ff', emissive: '#2c7fb0', emissiveIntensity: 0.4, transparent: true, opacity: 0.85 })); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.05; g.add(pool); }
+    else { const box = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.5), mat(kind === 'coins' ? '#9a6538' : '#7a5230')); box.position.y = 0.23; g.add(box); const top = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.08, 0.54), mat(C.col, { emissive: C.col, emissiveIntensity: 0.3 })); top.position.y = 0.48; g.add(top); }
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 6, 1, true), new THREE.MeshBasicMaterial({ color: C.col, transparent: true, opacity: 0.45, depthWrite: false })); beam.position.y = 1.4; g.add(beam);
+    return g;
+  }
+  function soldierMesh(type, col) {
+    const g = seedMesh(type);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 6, 16), new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 })); band.rotation.x = Math.PI / 2; band.position.y = 0.44; g.add(band);
+    const shield = new THREE.Mesh(new THREE.CircleGeometry(0.13, 10), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide })); shield.position.set(-0.25, 0.3, 0.06); shield.rotation.y = -1.2; g.add(shield);
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), new THREE.MeshStandardMaterial({ color: '#ffd24d', emissive: '#a87a00', emissiveIntensity: 0.6 })); star.position.y = 0.82; star.visible = false; g.add(star);
+    g.userData.star = star; g.userData.band = band;
+    return g;
+  }
+
+  // ------------------------------------------------------------------ setup
+  function setup() {
+    Q = null; const E = api.E(); if (!E || !E.R.battle) { sync(); return; }
+    const LEN = api.LEN, W = Math.ceil((X1 - X0) / CELL), H = Math.ceil((Z0 + LEN + 6) / CELL);
+    Q = { fog: new Uint8Array(W * H), fogW: W, fogH: H, newSeen: 0, squads: new Map(), sel: new Set(), groups: { A: null, B: null }, point: null, nests: [], caches: [], shots: [], t: 0, uiT: 0, mapT: 0, cleared: false, viewIdx: -1 };
+    const scene = api.scene(), rnd = E.rnd;
+    // three Seed Rot camps off the path, deeper = bigger
+    [[-30, 1], [-55, -1], [-78, 1]].forEach(([z, side], i) => { const x = api.pathX(z) + side * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
+      const n = { i, x, z, obj, hp: 260 + i * 120, max: 260 + i * 120, dead: false, spawnT: 4, guards: [], r: 1.4 }; api.E().colliders.push(n.coll = { x, z, r: 1.3 }); Q.nests.push(n);
+      for (let k = 0; k < 3 + i; k++) spawnGuard(n); });
+    // resources hidden in the fog
+    const kinds = ['seeds', 'dew', 'coins', 'dew', 'seeds', 'coins'];
+    kinds.forEach((kind, i) => { let x, z, t = 0; do { z = -12 - rnd() * (LEN - 22); x = api.pathX(z) + (rnd() < 0.5 ? -1 : 1) * (4 + rnd() * 8); t++; } while (t < 30 && (api.blocked(x, z, 0.8) || Q.caches.some((c) => Math.hypot(c.x - x, c.z - z) < 8)));
+      const obj = cacheMesh(kind); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj); Q.caches.push({ kind, x, z, obj, taken: false }); });
+    // each Sprout gets a squad: the leader 10, the others 3 (dev numbers; change with the 🧪 buttons)
+    E.team.forEach((m, i) => { const sq = { m, size: i === E.lead ? SQUAD_MAX : 3, units: [], col: CMD_COL[i % CMD_COL.length] }; Q.squads.set(m, sq); fillSquad(sq, true); });
+    for (const u of squadOf(api.lead()).units) Q.sel.add(u); Q.selName = 'all';
+    for (const f of E.foes) if (!f.elder && !f.camp && Math.hypot(f.obj.position.x - api.LIFT.x, f.obj.position.z - api.LIFT.z) < 14) { f.obj.position.z -= 16; f.home.z -= 16; }
+    reveal(api.LIFT.x, api.LIFT.z, 10);
+    sync(true);
+  }
+  function spawnGuard(n) { const a = Math.random() * 6.28, x = n.x + Math.cos(a) * 2.4, z = n.z + Math.sin(a) * 2.4; const f = api.spawnFoe(Math.random() < 0.8 ? 'rot' : 'thorn', x, z, 1 + n.i * 0.3); f.camp = n; f.home.set(n.x, 0, n.z); n.guards.push(f); return f; }
+  const squadOf = (m) => Q && Q.squads.get(m);
+  function makeUnit(sq, type, slot, quiet) {
+    const T = SEEDS[type], m = sq.m, a = Math.random() * 6.28, x = m.pos.x + Math.cos(a) * 1.6, z = m.pos.z + Math.sin(a) * 1.6;
+    const obj = soldierMesh(type, sq.col); obj.position.set(x, api.height(x, z), z); api.scene().add(obj);
+    const u = { soldier: true, isUnit: true, sq, slot, type, T, obj, pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(), hp: T.hp, max: T.hp, cd: 0, lv: 1, xp: 0, order: 'follow', goal: null, t: Math.random() * 6, flash: 0, heading: 0, dead: false, regrow: 0, name: `${T.name} ${slot + 1}` };
+    if (!quiet) api.burst(x, api.height(x, z) + 0.4, z, '#9cff9c', 12, 1.5);
+    return u;
+  }
+  /** keep the squad at its size: new slots get a soldier, extra slots are sent home. */
+  function fillSquad(sq, quiet) {
+    while (sq.units.length < sq.size) { const slot = sq.units.length; sq.units.push(makeUnit(sq, slot % 5 < 3 ? 'sprig' : 'pod', slot, quiet)); }
+    while (sq.units.length > sq.size) { const u = sq.units.pop(); api.scene().remove(u.obj); Q.sel.delete(u); }
+  }
+  const allUnits = () => { const out = []; if (Q) for (const sq of Q.squads.values()) for (const u of sq.units) out.push(u); return out; };
+  const live = () => allUnits().filter((u) => !u.dead);
+
+  // ------------------------------------------------------------------ levels
+  function giveXp(u, n) {
+    if (u.dead || u.lv >= LV_XP.length) { u.xp += n; return; } u.xp += n;
+    while (u.lv < LV_XP.length && u.xp >= LV_XP[u.lv]) { u.lv++; const k = 1 + (u.lv - 1) * 0.15; const frac = u.hp / u.max; u.max = u.T.hp * k; u.hp = Math.max(u.hp, u.max * frac) + u.max * 0.25; u.hp = Math.min(u.hp, u.max);
+      api.dmgPop({ x: u.pos.x, y: api.height(u.pos.x, u.pos.z), z: u.pos.z }, 1.3, `Lv ${u.lv}!`, 'y'); api.burst(u.pos.x, api.height(u.pos.x, u.pos.z) + 0.5, u.pos.z, '#ffe27a', 14, 2);
+      u.obj.userData.star.visible = true; u.obj.userData.star.scale.setScalar(0.8 + u.lv * 0.25); api.feed(`⭐ ${u.name} reached Lv ${u.lv}`, 'grow'); }
+  }
+  const dmgOf = (u) => u.T.dmg * (1 + (u.lv - 1) * 0.12);
+
+  // ------------------------------------------------------------------ orders and picking
+  function pickedUnits() { return [...Q.sel].filter((u) => !u.dead && Q.squads.get(u.sq.m) === u.sq); }
+  function order(k, point) {
+    if (!Q || !SQ_ORDERS[k]) return; const L = api.lead(); let us = pickedUnits(); if (!us.length) { us = squadOf(L).units.filter((u) => !u.dead); us.forEach((u) => Q.sel.add(u)); }
+    const p = point || (k === 'hold' ? { x: L.pos.x, z: L.pos.z } : k === 'attack' ? (Q.point || nextCamp(L.pos)) : null);
+    us.forEach((u, i) => { u.order = k; u.goal = p ? { x: p.x, z: p.z, i, n: us.length } : null; u.reconGoal = null; });
+    Q.lastOrder = k;
+    const who = us.length === 1 ? us[0].name : `${us.length} soldiers`;
+    api.toast(`${SQ_ORDERS[k].icon} ${who}: ${k === 'follow' ? 'follow their Sprout' : k === 'hold' ? 'hold this spot' : k === 'attack' ? (p ? 'attack!' : 'no camp found yet: send Recon') : 'scout the fog'}`, 1500);
+    if (k === 'attack' && !p) us.forEach((u) => { u.order = 'recon'; });
+    sync(true);
+  }
+  function nextCamp(p) { let best = null; for (const n of Q.nests) { if (n.dead || !n.seen) continue; const d = Math.hypot(n.x - p.x, n.z - p.z); if (!best || d < best.d) best = { n, d }; } return best && { x: best.n.x, z: best.n.z }; }
+  function pickGroup(g) {
+    const L = api.lead(), units = squadOf(L).units;
+    let pick = g === 'all' ? units : g === 'sprig' || g === 'pod' ? units.filter((u) => u.type === g) : (Q.groups[g] || []).filter((u) => units.includes(u));
+    Q.sel = new Set(pick.filter((u) => !u.dead).length ? pick : units); Q.selName = g; sync(true);
+  }
+  function saveGroup(g) { Q.groups[g] = pickedUnits(); api.toast(`📌 Group ${g} saved: ${Q.groups[g].length} soldiers`, 1300); sync(true); }
+  function toggleUnit(slot) {
+    const L = api.lead(), u = squadOf(L).units[slot]; if (!u) return;
+    // a tap picks just that soldier; tapping more adds them; tapping a picked one drops it
+    if (Q.selName) { Q.sel = new Set(); Q.selName = null; }
+    if (Q.sel.has(u)) Q.sel.delete(u); else Q.sel.add(u); sync(true);
+  }
+  function resize(d) { const sq = squadOf(api.lead()); sq.size = Math.max(1, Math.min(SQUAD_MAX, sq.size + d)); fillSquad(sq); api.toast(`🧪 ${sq.m.name} commands ${sq.size} soldiers`, 1100); sync(true); }
+
+  // ------------------------------------------------------------------ UI
+  let holdT = null, held = false;
+  bar.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-g]'); if (!b || !/^[AB]$/.test(b.dataset.g)) return; held = false; clearTimeout(holdT); holdT = setTimeout(() => { held = true; saveGroup(b.dataset.g); }, 550); });
+  bar.addEventListener('pointerup', () => clearTimeout(holdT)); bar.addEventListener('pointerleave', () => clearTimeout(holdT));
+  bar.addEventListener('click', (e) => {
+    if (!Q) return; const c = e.target.closest('[data-u]'), g = e.target.closest('[data-g]'), o = e.target.closest('[data-o]'), d = e.target.closest('[data-d]');
+    if (c) toggleUnit(+c.dataset.u);
+    else if (g) { if (held) { held = false; return; } const k = g.dataset.g; if (/^[AB]$/.test(k) && !Q.groups[k]) saveGroup(k); else pickGroup(k); }
+    else if (o) order(o.dataset.o);
+    else if (d) resize(+d.dataset.d);
+  });
+  map.addEventListener('pointerdown', (e) => {
+    if (!Q) return; e.preventDefault(); e.stopPropagation(); const r = map.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
+    const v = mapView(), x = v.x0 + mx * v.w, z = v.z0 - my * v.h; Q.point = { x, z, t: 2.5 };
+    const k = Q.lastOrder === 'recon' || Q.lastOrder === 'follow' || !Q.lastOrder ? 'attack' : Q.lastOrder; order(k === 'hold' ? 'hold' : 'attack', { x, z });
+  });
+  function chipHtml(u) {
+    const pick = Q.sel.has(u) && !u.dead;
+    return `<button type="button" class="sq-chip${pick ? ' sel' : ''}${u.dead ? ' dead' : ''}" data-u="${u.slot}" title="${u.name}"><b>${u.T.icon}</b><small>${u.dead ? `⏳${Math.ceil(u.regrow)}` : `Lv${u.lv}`}</small><i style="transform:scaleX(${u.dead ? 0 : Math.max(0, u.hp / u.max).toFixed(2)})"></i></button>`;
+  }
+  function sync(force) {
+    const on = !!Q; api.ui.classList.toggle('sq-on', on); bar.classList.toggle('on', on); map.classList.toggle('on', on); tip.classList.toggle('on', on);
+    if (!on) return;
+    const L = api.lead(), sq = squadOf(L); if (!sq) return;
+    const picked = pickedUnits().filter((u) => u.sq === sq).length;
+    const html = `<div class="sq-row">${sq.units.map(chipHtml).join('')}</div>
+      <div class="sq-row"><button type="button" class="sq-grp${Q.selName === 'all' ? ' on' : ''}" data-g="all">All ${sq.units.length}</button><button type="button" class="sq-grp${Q.selName === 'sprig' ? ' on' : ''}" data-g="sprig">🌿</button><button type="button" class="sq-grp${Q.selName === 'pod' ? ' on' : ''}" data-g="pod">🫛</button>
+        ${['A', 'B'].map((g) => `<button type="button" class="sq-grp${Q.groups[g] ? ' set' : ''}${Q.selName === g ? ' on' : ''}" data-g="${g}" title="Tap to pick, hold to save">${g}${Q.groups[g] ? '·' + Q.groups[g].length : '+'}</button>`).join('')}
+        <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button></div>
+      <div class="sq-row">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord" data-o="${k}"><b>${SQ_ORDERS[k].icon}</b>${SQ_ORDERS[k].name}</button>`).join('')}<span class="sq-grp" style="cursor:default">✔ ${picked}</span></div>`;
+    // rebuild only when buttons change; health bars and regrow timers update in place, so taps never land on a replaced button
+    const sig = html.replace(/transform:scaleX\([^)]*\)/g, '').replace(/⏳\d+/g, '⏳');
+    if (sig !== bar._sig) { bar._sig = sig; bar.innerHTML = html; }
+    else sq.units.forEach((u, i) => { const c = bar.querySelector(`[data-u="${i}"]`); if (!c) return; const bar2 = c.querySelector('i'), sm = c.querySelector('small');
+      const sc = `scaleX(${u.dead ? 0 : Math.max(0, u.hp / u.max).toFixed(2)})`; if (bar2.style.transform !== sc) bar2.style.transform = sc; if (u.dead) { const t = `⏳${Math.ceil(u.regrow)}`; if (sm.textContent !== t) sm.textContent = t; } });
+  }
+  function mapView() { const LEN = api.LEN; return { x0: -23, w: 46, z0: 6, h: LEN + 8 }; }
+  function drawMap() {
+    const g = map.getContext('2d'), W = map.width, H = map.height, v = mapView(), sx = W / v.w, sz = H / v.h, P = (x, z) => [(x - v.x0) * sx, (v.z0 - z) * sz];
+    g.fillStyle = '#7fb04a'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#e0c890'; g.lineWidth = 7; g.beginPath(); for (let z = v.z0; z >= v.z0 - v.h; z -= 2) { const [x, y] = P(api.pathX(z), z); z === v.z0 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
+    // fog
+    g.fillStyle = '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - j * CELL); g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
+    const dot = (x, z, r, c, ring) => { const [px, py] = P(x, z); g.beginPath(); g.arc(px, py, r, 0, 6.28); g.fillStyle = c; g.fill(); if (ring) { g.lineWidth = 2; g.strokeStyle = ring; g.stroke(); } };
+    const lift = api.LIFT; dot(lift.x, lift.z, 6, '#ffffff', '#7fd3ff');
+    for (const c of Q.caches) if (c.seen && !c.taken) { const [px, py] = P(c.x, c.z); g.font = '18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CACHES[c.kind].icon, px, py); }
+    for (const n of Q.nests) if (n.seen) { const [px, py] = P(n.x, n.z); g.fillStyle = n.dead ? '#8a8a8a' : '#2a2030'; g.beginPath(); g.arc(px, py, 10, 0, 6.28); g.fill(); g.lineWidth = 3; g.strokeStyle = n.dead ? '#cfcfcf' : '#b6ff5c'; g.stroke(); g.font = '13px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.dead ? '✖' : '☠', px, py + 1); }
+    for (const f of api.E().foes) if (!f.dead && f.obj.visible) dot(f.obj.position.x, f.obj.position.z, 3.5, '#ff4a5e');
+    for (const u of live()) dot(u.pos.x, u.pos.z, Q.sel.has(u) ? 3.5 : 2.6, u.sq.col, Q.sel.has(u) ? '#ffffff' : null);
+    api.alive().forEach((m) => dot(m.pos.x, m.pos.z, m === api.lead() ? 6 : 5, '#ffffff', '#3b3355'));
+    if (Q.point && Q.point.t > 0) { const [px, py] = P(Q.point.x, Q.point.z); g.strokeStyle = '#ffd24d'; g.lineWidth = 3; g.beginPath(); g.arc(px, py, 8 + (1 - Q.point.t / 2.5) * 6, 0, 6.28); g.stroke(); }
+  }
+
+  // ------------------------------------------------------------------ simulation
+  const v2 = new THREE.Vector3();
+  function steer(u, tx, tz, dt, near = 0.4, spd = u.T.speed) {
+    const dx = tx - u.pos.x, dz = tz - u.pos.z, d = Math.hypot(dx, dz); let mx = 0, mz = 0; if (d > near) { mx = dx / d; mz = dz / d; }
+    for (const o of u.sq.units) { if (o === u || o.dead) continue; const ox = u.pos.x - o.pos.x, oz = u.pos.z - o.pos.z, od = Math.hypot(ox, oz); if (od < 0.65 && od > 1e-4) { mx += ox / od * 0.9; mz += oz / od * 0.9; } }
+    v2.set(mx * spd, 0, mz * spd); u.vel.lerp(v2, 1 - Math.exp(-dt * 8));
+    let nx = u.pos.x + u.vel.x * dt, nz = u.pos.z + u.vel.z * dt;
+    for (const c of api.E().colliders) { const cx = nx - c.x, cz = nz - c.z, cd = Math.hypot(cx, cz), rr = c.r + 0.25; if (cd < rr && cd > 1e-4) { nx = c.x + cx / cd * rr; nz = c.z + cz / cd * rr; } }
+    nx = Math.max(api.pathX(nz) - 15, Math.min(api.pathX(nz) + 15, nx)); nz = Math.max(-api.LEN + 1, Math.min(5, nz)); u.pos.x = nx; u.pos.z = nz;
+    if (Math.hypot(u.vel.x, u.vel.z) > 0.2) u.heading = Math.atan2(u.vel.x, u.vel.z);
+    return d;
+  }
+  function shoot(from, to, col, onHit) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshBasicMaterial({ color: col })), y0 = api.height(from.x, from.z) + 0.5; m.position.set(from.x, y0, from.z); api.scene().add(m);
+    Q.shots.push({ m, x0: from.x, y0, z0: from.z, tx: to.x, tz: to.z, ty: api.height(to.x, to.z) + 0.6, t: 0, life: 0.45, onHit });
+  }
+  function strike(u, f) {
+    if (u.cd > 0) return; u.cd = u.T.cd; const roll = Math.random(), dmg = dmgOf(u) * (0.85 + roll * 0.3);
+    const hit = () => { if (f.dead) return; const before = f.hp; api.hitFoe(f, dmg, u, { roll }); giveXp(u, Math.max(1, Math.round((before - Math.max(0, f.hp)) * 0.25))); if (f.hp <= 0) { api.killFoe(f, []); giveXp(u, 10 + Math.round(f.F.exp)); } };
+    if (u.type === 'pod') shoot(u.pos, f.obj.position, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
+  }
+  function hitNest(u, n) {
+    if (u.cd > 0 || n.dead) return; u.cd = u.T.cd; const roll = Math.random(), dmg = dmgOf(u) * (0.85 + roll * 0.3);
+    const hit = () => { if (n.dead) return; n.hp -= dmg; n.flash = 0.2; n.obj.userData.hb.visible = true; giveXp(u, 1); api.dmgPop({ x: n.x, y: api.height(n.x, n.z), z: n.z }, 2.4, Math.round(dmg), roll > 0.85 ? 'y' : 'w'); if (n.hp <= 0) breakNest(n, u); };
+    if (u.type === 'pod') shoot(u.pos, { x: n.x, z: n.z }, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
+  }
+  function breakNest(n, u) {
+    n.dead = true; const sc = api.scene(); api.burst(n.x, api.height(n.x, n.z) + 1.5, n.z, '#b6ff5c', 30, 4); n.obj.userData.cloud.visible = false; n.obj.userData.glow.visible = false; n.obj.userData.hb.visible = false; n.obj.scale.set(1, 0.4, 1);
+    if (u) giveXp(u, 30); for (const x of live()) if (Math.hypot(x.pos.x - n.x, x.pos.z - n.z) < 10) giveXp(x, 12);
+    const left = Q.nests.filter((x) => !x.dead).length; api.feed(`💥 A Seed Rot camp is destroyed! ${3 - left}/3`, 'grow'); api.toast(left ? `💥 Rot camp destroyed: ${left} left` : '🏆 All Seed Rot camps destroyed!', 2200);
+    const L = api.lead(); api.coins(L, 20 + n.i * 15);
+    if (!left && !Q.cleared) { Q.cleared = true; api.feed('🏆 The Battle Lab is clear. Great commanding!', 'grow'); }
+    void sc;
+  }
+  function nearFoe(p, r) { const n = api.nearestFoe(p, r); return n ? n.f : null; }
+  function nearNest(p, r) { let best = null; for (const n of Q.nests) { if (n.dead) continue; const d = Math.hypot(n.x - p.x, n.z - p.z) - n.r; if (d < r && (!best || d < best.d)) best = { n, d }; } return best && best.n; }
+  /** the nearest fogged cell to scout, a little ahead of the scout and spread between scouts. */
+  function reconGoal(u) {
+    let best = null; const W = Q.fogW;
+    for (let j = 0; j < Q.fogH; j += 2) for (let i = 0; i < W; i += 2) { if (Q.fog[j * W + i]) continue; const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL; if (Math.abs(x - api.pathX(z)) > 14 || z < -api.LEN + 2 || z > 5) continue;
+      let d = Math.hypot(x - u.pos.x, z - u.pos.z); for (const o of live()) if (o !== u && o.reconGoal) { const od = Math.hypot(o.reconGoal.x - x, o.reconGoal.z - z); if (od < 8) d += (8 - od) * 2; } if (!best || d < best.d) best = { x, z, d }; }
+    return best;
+  }
+  function unitTick(u, dt) {
+    const sq = u.sq, m = sq.m; u.cd = Math.max(0, u.cd - dt); u.t += dt;
+    if (u.order === 'recon') {
+      const f = nearFoe(u.pos, 2.2); if (f) { const fp = f.obj.position; if (Math.hypot(fp.x - u.pos.x, fp.z - u.pos.z) > u.T.range + f.r * 0.6) steer(u, fp.x, fp.z, dt, 0.2); else { u.heading = Math.atan2(fp.x - u.pos.x, fp.z - u.pos.z); strike(u, f); } return; }
+      if (!u.reconGoal || seenAt(u.reconGoal.x, u.reconGoal.z) || u.t > (u.reconT || 0)) { u.reconGoal = reconGoal(u); u.reconT = u.t + 8; if (!u.reconGoal) { u.order = 'follow'; api.feed(`🔭 ${u.name}: the whole map is uncovered`); return; } }
+      steer(u, u.reconGoal.x, u.reconGoal.z, dt, 0.5, u.T.speed * 1.25); return; }
+    const anchor = u.order === 'hold' || u.order === 'attack' ? u.goal : null;
+    const aggro = u.order === 'hold' ? 5 : u.order === 'attack' ? 7 : 5.5;
+    let f = nearFoe(anchor && u.order === 'hold' ? anchor : u.pos, aggro) || nearFoe(u.pos, u.type === 'pod' ? u.T.range : 2.2);
+    if (f && u.order === 'follow' && Math.hypot(f.obj.position.x - m.pos.x, f.obj.position.z - m.pos.z) > 9) f = null;   // followers don't run off
+    if (f) { const fp = f.obj.position, d = Math.hypot(fp.x - u.pos.x, fp.z - u.pos.z); if (d > u.T.range + f.r * 0.6) steer(u, fp.x, fp.z, dt, 0.2); else { steer(u, u.pos.x, u.pos.z, dt); u.heading = Math.atan2(fp.x - u.pos.x, fp.z - u.pos.z); strike(u, f); } return; }
+    const n = nearNest(u.pos, u.order === 'attack' ? 6 : 2.5);
+    if (n && n.seen) { const d = Math.hypot(n.x - u.pos.x, n.z - u.pos.z) - n.r; if (d > u.T.range) steer(u, n.x, n.z, dt, 0.2); else { steer(u, u.pos.x, u.pos.z, dt); u.heading = Math.atan2(n.x - u.pos.x, n.z - u.pos.z); hitNest(u, n); } return; }
+    if (anchor) { const a = anchor.i / Math.max(1, anchor.n) * 6.28, r = anchor.n > 1 ? 1.1 + (anchor.i % 2) * 0.7 : 0; steer(u, anchor.x + Math.cos(a) * r, anchor.z + Math.sin(a) * r, dt, 0.3);
+      if (u.order === 'attack' && Math.hypot(anchor.x - u.pos.x, anchor.z - u.pos.z) < 2.5) { const nx = nextCamp(u.pos); if (nx && Math.hypot(nx.x - anchor.x, nx.z - anchor.z) < 6) return; u.order = 'hold'; }
+      return; }
+    // follow: a loose block behind the Sprout
+    const i = u.slot, back = 1.7 + (i >> 1) * 0.7, lat = (i % 2 ? 1 : -1) * (0.6 + ((i >> 1) % 3) * 0.45), hx = Math.sin(m.heading || 0), hz = Math.cos(m.heading || 0);
+    steer(u, m.pos.x - hx * back + hz * lat, m.pos.z - hz * back - hx * lat, dt, 0.4, u.T.speed * 1.2);
+  }
+  function hurtUnit(u, f) {
+    f.cd = 1.2; f.lunge = 0.25; if (u.dead) return; const dmg = f.dmg; u.hp -= dmg; u.flash = 0.25;
+    api.dmgPop({ x: u.pos.x, y: api.height(u.pos.x, u.pos.z), z: u.pos.z }, 1.0, Math.round(dmg), 'm');
+    if (u.hp <= 0) fall(u);
+  }
+  function fall(u) {
+    u.dead = true; u.hp = 0; u.regrow = REGROW; u.obj.visible = false; api.burst(u.pos.x, api.height(u.pos.x, u.pos.z) + 0.4, u.pos.z, '#c9a76a', 10, 2);
+    api.feed(`🥀 ${u.name} (Lv ${u.lv}) fell. A new seed regrows in ${REGROW}s`);
+  }
+  function regrow(u, quiet) {
+    const sq = u.sq, fresh = makeUnit(sq, u.type, u.slot, quiet); api.scene().remove(u.obj); sq.units[u.slot] = fresh;
+    for (const k of ['A', 'B']) if (Q.groups[k]) Q.groups[k] = Q.groups[k].map((x) => (x === u ? fresh : x));
+    if (Q.sel.has(u)) { Q.sel.delete(u); Q.sel.add(fresh); }
+    if (!quiet) api.feed(`🌱 A new ${fresh.T.name} regrew beside ${sq.m.name}`, 'grow');
+  }
+  function targetFor(f, d) {
+    if (!Q) return null; let best = null, bd = d; const fp = f.obj.position;
+    for (const u of live()) { const dd = Math.hypot(u.pos.x - fp.x, u.pos.z - fp.z); if (dd < bd && dd < f.sense) { bd = dd; best = u; } }
+    return best ? { u: best, d: Math.max(0.01, bd) } : null;
+  }
+
+  function tick(dt) {
+    if (!Q) return; const E = api.E(); if (!E || E.phase !== 'play') return; Q.t += dt;
+    // squads follow the team: a Sprout who faints leaves its soldiers holding
+    for (const [m, sq] of Q.squads) { for (const u of sq.units) {
+      if (u.dead) { u.regrow -= dt; if (u.regrow <= 0 && !m.out) regrow(u); continue; }
+      if (m.out && u.order === 'follow') { u.order = 'hold'; u.goal = { x: u.pos.x, z: u.pos.z, i: 0, n: 1 }; }
+      unitTick(u, dt); const y = api.height(u.pos.x, u.pos.z), mv = Math.hypot(u.vel.x, u.vel.z) > 0.3;
+      u.obj.position.set(u.pos.x, y + Math.abs(Math.sin(u.t * (mv ? 10 : 3))) * 0.06, u.pos.z); u.obj.rotation.y = u.heading;
+      const ud = u.obj.userData, bd = ud.body; bd.position.y += (0.3 - bd.position.y) * Math.min(1, dt * 10); u.flash = Math.max(0, u.flash - dt); bd.material.emissive && bd.material.emissive.set(u.flash > 0 ? '#ff6a6a' : '#000000');
+      const picked = Q.sel.has(u); ud.ring.material.color.set(picked ? '#ffffff' : sq.col); ud.ring.material.opacity = picked ? 0.6 + Math.sin(Q.t * 6) * 0.3 : 0.55;
+      if (ud.star.visible) ud.star.rotation.y += dt * 3;
+      if (!foeNear8(u)) u.hp = Math.min(u.max, u.hp + dt * 1.5); } }
+    // shots
+    for (let i = Q.shots.length - 1; i >= 0; i--) { const s = Q.shots[i]; s.t += dt; const k = Math.min(1, s.t / s.life); s.m.position.set(s.x0 + (s.tx - s.x0) * k, s.y0 + (s.ty - s.y0) * k + Math.sin(k * Math.PI) * 0.8, s.z0 + (s.tz - s.z0) * k);
+      if (k >= 1) { api.scene().remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); Q.shots.splice(i, 1); try { s.onHit(); } catch (e) {} } }
+    // camps: guards respawn while the camp stands; the cloud churns
+    for (const n of Q.nests) { if (n.dead) continue; const ud = n.obj.userData; ud.cloud.rotation.y += dt * 0.3; ud.glow.material.emissiveIntensity = 1 + Math.sin(Q.t * 3 + n.i) * 0.4; n.flash = Math.max(0, (n.flash || 0) - dt);
+      if (ud.hb.visible) { ud.hb.scale.x = Math.max(0.001, n.hp / n.max); ud.hb.quaternion.copy(api.camera().quaternion); }
+      n.guards = n.guards.filter((f) => !f.dead); n.spawnT -= dt; if (n.spawnT <= 0) { n.spawnT = 22 - n.i * 3; if (n.guards.length < 3 + n.i) { const f = spawnGuard(n); f.obj.visible = n.seen; api.burst(n.x, api.height(n.x, n.z) + 1.2, n.z, '#3b2c3f', 10, 1.5); } } }
+    // vision: fog, what shows in the world
+    Q.visT = (Q.visT || 0) - dt; if (Q.visT <= 0) { Q.visT = 0.2; vision(); }
+    // caches: walk onto them (Sprout or soldier)
+    for (const c of Q.caches) { if (c.taken || !c.seen) continue; c.obj.rotation.y += dt; const who = [...api.alive(), ...live()].find((w) => Math.hypot(w.pos.x - c.x, w.pos.z - c.z) < 1.1); if (who) takeCache(c, who); }
+    if (Q.point) Q.point.t -= dt;
+    Q.uiT -= dt; if (Q.uiT <= 0) { Q.uiT = 0.35; sync(); }
+    Q.mapT -= dt; if (Q.mapT <= 0) { Q.mapT = 0.15; drawMap(); }
+  }
+  const foeNear8 = (u) => !!api.nearestFoe(u.pos, 6);
+  function vision() {
+    const eyes = []; for (const m of api.alive()) eyes.push([m.pos.x, m.pos.z, 9]); for (const u of live()) eyes.push([u.pos.x, u.pos.z, u.order === 'recon' ? 10 : 6.5]);
+    for (const [x, z, r] of eyes) reveal(x, z, r);
+    const inView = (x, z, pad = 0) => eyes.some(([ex, ez, r]) => (ex - x) ** 2 + (ez - z) ** 2 < (r + pad) ** 2);
+    for (const f of api.E().foes) if (!f.dead) f.obj.visible = inView(f.obj.position.x, f.obj.position.z, 1);
+    for (const n of Q.nests) { if (!n.seen && seenAt(n.x, n.z)) { n.seen = true; n.obj.visible = true; api.feed('☠ Recon found a Seed Rot camp!', 'help'); api.toast('☠ Seed Rot camp spotted: it shows on the map', 1600); } }
+    for (const c of Q.caches) if (!c.seen && seenAt(c.x, c.z)) { c.seen = true; c.obj.visible = true; api.feed(`${CACHES[c.kind].icon} Recon found a ${CACHES[c.kind].name}`, 'grow'); }
+  }
+  function takeCache(c, who) {
+    c.taken = true; api.scene().remove(c.obj); const C = CACHES[c.kind]; api.burst(c.x, api.height(c.x, c.z) + 0.6, c.z, C.col, 16, 2);
+    const sq = who.soldier ? who.sq : squadOf(who); const units = sq ? sq.units : [];
+    if (c.kind === 'seeds') { let n = 0; for (const sq2 of Q.squads.values()) for (const u of [...sq2.units]) if (u.dead) { regrow(u, true); n++; } api.toast(`🌰 Seed cache: ${n ? `${n} soldiers regrew` : 'everyone is already standing'}`, 1600); }
+    else if (c.kind === 'dew') { for (const u of live()) u.hp = u.max; api.toast('💧 Dew pool: every soldier healed', 1500); }
+    else { api.coins(api.lead(), 25); api.toast('🪙 Coin stash: +25', 1400); }
+    void units; api.feed(`${C.icon} ${who.name || 'A soldier'} took the ${C.name}: ${C.desc}`, 'grow');
+  }
+  function finish() { if (!Q) return; for (const u of allUnits()) api.scene().remove(u.obj); Q = null; sync(); }
+
+  return { setup, tick, targetFor, hurtUnit, finish, active: () => !!Q,
+    state: () => Q && { squads: [...Q.squads.values()].map((sq) => ({ who: sq.m.name, size: sq.size, units: sq.units.map((u) => ({ type: u.type, lv: u.lv, xp: u.xp, hp: Math.round(u.hp), dead: u.dead, order: u.order, x: +u.pos.x.toFixed(1), z: +u.pos.z.toFixed(1) })) })),
+      picked: pickedUnits().length, seen: +(Q.fog.reduce((a, b) => a + b, 0) / Q.fog.length).toFixed(3), nests: Q.nests.map((n) => ({ seen: !!n.seen, dead: n.dead, hp: Math.round(n.hp), guards: n.guards.filter((f) => !f.dead).length, x: +n.x.toFixed(1), z: +n.z.toFixed(1) })), caches: Q.caches.map((c) => ({ kind: c.kind, seen: !!c.seen, taken: c.taken })) },
+    _Q: () => Q, order, pickGroup, saveGroup, toggleUnit, resize, revealAll: () => { if (Q) { Q.fog.fill(1); vision(); } }, fall: (u) => fall(u) };
+}

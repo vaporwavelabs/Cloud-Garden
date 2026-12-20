@@ -23,6 +23,7 @@ import { ensurePers, persLabel, persKnobs, grow, trustOf, addTrust, BAGS, BAG_OR
 import { SEEDS, VITAS } from './sprouts.js';
 import { loadedCreatureClips } from '../creature/creature.js';
 import { createRTS } from './rts.js';
+import { createSquads } from './squad.js';
 import { ensureEco, gearBonus, abilityOf, useAbility, addCoins, bump, logAct, checkAccolades, GEAR, COIN } from './economy.js';
 
 // ---------------------------------------------------------------- regions
@@ -53,6 +54,11 @@ export const REGIONS = {
       tips: ['Build the Seed Nursery first: battle seeds do the hauling for you.', 'A Watchtower near the Heartroot helps when the raids come.', 'Tell your seeds to Defend where you stand, and they will hold that spot.'],
       gift: () => ({ k: 'food', id: 'leaf', n: 2 }), quest: { item: 'acorn', name: 'Shiny Acorn', icon: '🌰', need: 3, ask: 'My winter acorns rolled away. Find me 3 Shiny Acorns?', thanks: 'Oh, my acorns! Bless your little leaves.' } },
     elder: 'rot', foes: ['rot', 'rot', 'rot', 'thorn'], trees: 'round', pal: { grass: ['#8cc84a', '#9bd35a', '#7fbf3f', '#a8d86a'], path: '#e0c890', rock: '#a29e95', leaf: ['#5f9e2f', '#86ba35', '#6fae3b', '#9cc84a'], fog: '#d6ecc8', sky: ['#bfe6f7', '#eef7e2'], flower: ['#ffd24d', '#ffffff', '#ff9ec7'] } },
+  battlelab: { name: 'Battle Lab', dev: true, battle: true, danger: 2, lv: 1, icon: '🧪', blurb: 'Dev test ground for battles. Your Sprout leads 10 soldier seeds (friends lead 3). Three Seed Rot camps hide in the fog: send scouts on Recon, then attack.',
+    npc: { id: 'burr', name: 'Sergeant Burr', icon: '🦔', kind: 'tortoise', hello: 'Ten-hut, sprouts! Pick your soldiers, give the order, and mind the fog.',
+      tips: ['Tap a soldier chip to pick one, or All, 🌿 or 🫛 for a group. Hold A or B to save a group.', 'Recon scouts run into the fog. Camps and caches show on the map once found.', 'Tap the mini map to send the picked soldiers there. Fallen soldiers regrow at their Sprout.'],
+      gift: () => ({ k: 'med', id: 'balm', n: 1 }), quest: { item: 'acorn', name: 'Shiny Acorn', icon: '🌰', need: 3, ask: 'Lost my 3 lucky acorns out there. Bring them back, soldier?', thanks: 'My acorns! Carry on.' } },
+    elder: 'rot', foes: ['rot', 'rot', 'thorn'], trees: 'round', pal: { grass: ['#7fae4a', '#8bb854', '#729f42', '#96bf5c'], path: '#d6c29a', rock: '#8f8a8e', leaf: ['#4f8a33', '#6a9a3a', '#5a8a3f'], fog: '#c9cfc0', sky: ['#b3c7d6', '#e2e8dc'], flower: ['#c9a7ff', '#ffffff', '#ffd24d'] } },
   frost: { name: 'Frostpeak', danger: 4, lv: 7, icon: '🏔️', blurb: 'Snow, wind and Frost brutes. Cold drains energy fast, but the best loot hides here.',
     npc: { id: 'hoo', name: 'Elder Hoo', icon: '🦉', kind: 'owl', hello: 'Hoo. Few sprouts climb this high. Stay close to each other.',
       tips: ['Cold drains energy. Fire and light talents warm the team.', 'Frost brutes hit hard. Thunder Frost freezes them in place.', 'Trust is warmth. Sprouts who trust each other heal faster.'],
@@ -74,7 +80,7 @@ const FOES = {
   beetle: { name: 'Iron Beetle', hp: 55, dmg: 10, speed: 2.1, r: 0.65, sense: 6.5, col: '#8d939e', eye: '#ff4a3d', exp: 12, metal: true },
   brute: { name: 'Frost brute', hp: 90, dmg: 15, speed: 1.8, r: 1.0, sense: 6.5, col: '#7fa6c9', eye: '#ffffff', exp: 16 },
 };
-const LEN = 92;          // path length (z from 0 down to -LEN)
+export const LEN = 92;          // path length (z from 0 down to -LEN)
 const pathX = (z) => 6 * Math.sin(z * 0.07) + 3 * Math.sin(z * 0.023 + 1);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -169,7 +175,7 @@ const MAP_SVG = `<svg viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg"><
 <g>${[[110, 90], [95, 70], [70, 95], [60, 60], [120, 60]].map(([x, y]) => `<use href="#exTree" x="${x}" y="${y}"/>`).join('')}</g>
 <path d="M150 395 C150 370 170 350 165 320 C160 290 120 280 110 250 C100 220 70 210 60 185" fill="none" stroke="#f4e6c4" stroke-width="2.5" stroke-dasharray="5 5" opacity=".9"/>
 </svg>`;
-const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72, 24], seedfield: [30, 30] };   // % of the map
+const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72, 24], seedfield: [30, 30], battlelab: [80, 44] };   // % of the map
 const LIFT = { x: pathX(0), z: 0 };
 
 
@@ -263,7 +269,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const esc = (s) => String(s == null ? '' : s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]);
   const stage = $('.exp-stage');
   for (const k in REGIONS) { const r = REGIONS[k], b = document.createElement('button'); b.className = 'exp-pin'; b.dataset.r = k; b.type = 'button';
-    b.style.left = PINS[k][0] + '%'; b.style.top = PINS[k][1] + '%'; b.innerHTML = `<b>${esc(r.name)}</b><i><span>${r.icon}</span></i>`; stage.appendChild(b); }
+    b.style.left = PINS[k][0] + '%'; b.style.top = PINS[k][1] + '%'; b.innerHTML = `<b>${esc(r.name)}${r.dev ? ' · dev' : ''}</b><i><span>${r.icon}</span></i>`; stage.appendChild(b); }
 
   let renderer = null, scene = null, camera = null, raf = 0, E = null, region = 'meadow', active = false, clips = [], leadSp = null, crew = [];
   const keys = new Set(), joy = { x: 0, y: 0, id: null };
@@ -452,7 +458,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       cloud.position.y = 9; lift.add(beam, ring, cloud); lift.userData = { ring, cloud }; lift.position.set(LIFT.x, height(LIFT.x, LIFT.z), LIFT.z); scene.add(lift); }
     E = { R, P, rnd, colliders, mists, lift, sun, team: [], lead: 0, geodes: [], foes: [], loot: [], fx: [], t: 0, kills: 0, chest: null, elder: null, phase: 'descend', dT: 0, near: false, done: false, cold: R.cold ? 1 : 0, comboCd: 0, help: null, npc: null, veil: 0, ledge: null, ride: null, ledgeAt: LEDGE, nums: [], heavy: [], tactic: 'guard', decoy: null, focus: null, decoyT: 0 };
     // foes and forage along the path: more and stronger the deeper you go
-    const n = 7 + R.danger * 3;
+    const n = R.battle ? 0 : 7 + R.danger * 3;
     for (let i = 0; i < n; i++) { const t = (i + 0.6 + rnd() * 0.6) / (n + 0.8), z = (R.rts ? -30 : -10) - t * (LEN - (R.rts ? 44 : 24)), x = pathX(z) + (rnd() - 0.5) * 10, type = R.foes[(rnd() * R.foes.length) | 0]; spawnFoe(type, x, z, 1 + t * 0.6 + (R.danger - 1) * 0.25); }
     // the Elder guards the chest by the cave
     { const z = -LEN + 6, x = pathX(z); E.elder = spawnFoe(R.elder, x, z, 2.2 + R.danger * 0.35, true); }
@@ -461,7 +467,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       box.position.y = 0.35; const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.375, 0.375, 1.1, 14, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: '#b07a45', roughness: 0.6 })); lid.rotation.z = Math.PI / 2; lid.position.y = 0.7;
       const band = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.12, 0.79), new THREE.MeshStandardMaterial({ color: '#ffd24d', metalness: 0.6, roughness: 0.3 })); band.position.y = 0.55;
       chest.add(box, lid, band); chest.traverse((m) => { m.castShadow = true; }); chest.position.set(x, height(x, z), z); chest.rotation.y = 0.3; scene.add(chest); E.chest = { obj: chest, lid, open: false, x, z }; colliders.push({ x, z, r: 0.7 }); }
-    E.team = crew.map((sp, i) => makeMember(sp, i)); makeNpc(); makeLedge(); spawnGeodes(); spawnHeavy(); spawnQuestItems(); rts.setup(); setTactic(R.rts && E.team.length > 1 ? 'gather' : 'guard', true);
+    E.team = crew.map((sp, i) => makeMember(sp, i)); makeNpc(); makeLedge(); spawnGeodes(); spawnHeavy(); spawnQuestItems(); rts.setup(); squads.setup(); setTactic(R.rts && E.team.length > 1 ? 'gather' : 'guard', true);
   }
   function blocked(x, z, r = 0.4) { for (const c of E.colliders) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + r) ** 2) return true; return false; }
 
@@ -1000,7 +1006,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (E.auto && (Math.abs(mx) > 0.15 || Math.abs(mz) > 0.15)) setAuto(false);   // touching the stick takes over
     if (E.auto) autoLead(L, dt); else moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) && !L.gb.wade ? 0.6 : 1), dt);
     if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
-    tacticTick(dt); heavyTick(dt); rts.tick(dt);
+    tacticTick(dt); heavyTick(dt); rts.tick(dt); squads.tick(dt);
     // companions
     for (const m of alive()) if (m !== L) companion(m, dt);
     for (const m of E.team) { if (m.out) { m.outT = (m.outT || 0) + dt; m.holder.position.set(m.pos.x, m.pos.y + m.outT * m.outT * 3, m.pos.z); if (m.outT > 3) m.holder.visible = false; continue; }
@@ -1011,11 +1017,11 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       if (f.burn) { f.burn -= dt; f.hp -= dt * 6; f.burnAcc = (f.burnAcc || 0) + dt * 6; if (f.burnAcc >= 5) { dmgPop(f.obj.position, 1.3 * f.obj.scale.y, Math.round(f.burnAcc), 'w', 'burn'); f.burnAcc = 0; } if (f.hp <= 0) { killFoe(f, f.hitBy ? [...f.hitBy] : []); continue; } }
       if (f.taunt) { f.taunt.t -= dt; if (f.taunt.t <= 0 || f.taunt.m.out) f.taunt = null; }
       let tgt = null, d = 1e9, best = 1e9; for (const m of alive()) { if (m.onLedge) continue; const dd = dist2(m.pos, o.position); let sc = dd - (f.threat ? Math.min(2.5, (f.threat.get(m) || 0) / 15) : 0); if (f.taunt && f.taunt.m === m && dd < f.sense * 1.7) sc -= 50; if (sc < best) { best = sc; d = dd; tgt = m; } }
-      { const ru = rts.targetFor(f, tgt && !(f.taunt && f.taunt.m === tgt) ? d : (tgt ? 0 : 1e9)); if (ru) { tgt = ru.u; d = ru.d; } }
+      { const lim = tgt && !(f.taunt && f.taunt.m === tgt) ? d : (tgt ? 0 : 1e9); const ru = rts.targetFor(f, lim); if (ru) { tgt = ru.u; d = ru.d; } const su = squads.targetFor(f, ru ? ru.d : lim); if (su) { tgt = su.u; d = su.d; } }
       const chase = tgt && (d < f.sense || tgt.isUnit || (f.taunt && f.taunt.m === tgt && d < f.sense * 1.7)) && tgt.pos.z < 2.5 && Math.hypot(tgt.pos.x - LIFT.x, tgt.pos.z - LIFT.z) > 2.6 && !(f.frozen > 0);
       let tx = 0, tz = 0, sp2 = 0;
       if (f.frozen > 0) { f.frozen -= dt; }
-      else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) { if (tgt.isUnit) rts.hurtUnit(tgt, f); else hurt(tgt, f); } }
+      else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) { if (tgt.soldier) squads.hurtUnit(tgt, f); else if (tgt.isUnit) rts.hurtUnit(tgt, f); else hurt(tgt, f); } }
       else { const rg = rts.raidGoal(f); if (rg) f.wander = new THREE.Vector3(rg.x, 0, rg.z); else if (!f.wander || Math.random() < dt * 0.25) { const a = Math.random() * 6.28; f.wander = new THREE.Vector3(f.home.x + Math.cos(a) * 3, 0, f.home.z + Math.sin(a) * 3); }
         const wx = f.wander.x - o.position.x, wz = f.wander.z - o.position.z, wd = Math.hypot(wx, wz); if (wd > 0.3) { tx = wx / wd; tz = wz / wd; sp2 = f.speed * 0.35; } }
       if (!chase || d > f.r + 0.45) { o.position.x += tx * sp2 * dt; o.position.z += tz * sp2 * dt; }
@@ -1242,6 +1248,9 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const rts = createRTS({ ui, scene: () => scene, E: () => E, camera: () => camera, region: () => region, S, save: () => game.save(), height, pathX, LIFT, lead: () => lead(), alive: () => alive(), dist2,
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), say: (...a) => say(...a), blocked: (...a) => blocked(...a), esc });
+  const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, LEN, lead: () => lead(), alive: () => alive(),
+    nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
+    toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
   function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead();
     teamEl.innerHTML = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
       return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}"><div class="nm"><span>${m.emoT > 0 && m.emo ? m.emo : P.emoji} ${esc(m.name)}${E.tactic === 'flank' && E.decoy === m ? ' <b class="tac">🎭 decoy</b>' : ''}</span><span>${m.out ? '💫' : `❤️${Math.round(m.st.health)}`} 🎒${bagUsed(m.st)}/${bagSlots(m.st)}${medFor(m) ? ' 🩹' + bagCount(m.st, 'med', 'balm') : ''}</span></div>
@@ -1269,7 +1278,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       for (const m of E.team) { logAct(m.st, '💫', `Trip to ${E.R.name} ended early, bag lost`); checkAccolades(m.st); } for (const m of E.team) { if (!m.out) m.st.bag.items = []; m.st.health = Math.max(m.st.health, 15); m.st.happy = Math.max(0, m.st.happy - (why === 'faint' ? 20 : 5)); } if (E.exp) for (const m of E.team) game.gainExp(m.sp, Math.round(E.exp * 0.4 / E.team.length));
       html = why === 'faint' ? `<h3>💫 The team fainted!</h3><p>Friendly clouds carried everyone home, but their bags spilled in the Lowlands.</p><p>Let them eat, drink and rest before the next trip.</p>` : `<h3>Came home early</h3><p>The bags were left behind.</p>`;
     }
-    rts.finish(); game.save(); game.render(true);
+    rts.finish(); squads.finish(); game.save(); game.render(true);
     endEl.innerHTML = html + `<div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button class="exp-btn go" type="button" data-a="home">Back to the island</button></div>`; endEl.classList.add('on');
   }
   endEl.addEventListener('click', (e) => { const b = e.target.closest('[data-a="home"]'); if (!b) return; endEl.classList.remove('on');
@@ -1277,5 +1286,5 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     close(); });
 
   return { open, close, active: () => active, state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
-    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, regions: REGIONS };
+    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, regions: REGIONS };
 }
