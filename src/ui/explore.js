@@ -242,7 +242,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     <div class="exp-end exp-glass"></div>`;
   document.body.appendChild(ui);
   const $ = (s) => ui.querySelector(s);
-  const canvas = $('canvas.exp-gl'), mapEl = $('.exp-map'), info = $('.exp-info'), endEl = $('.exp-end'), stick = $('.exp-stick'), knob = $('.exp-knob'), atkBtn = $('.exp-atk'), homeBtn = $('.exp-home'),
+  let canvas = $('canvas.exp-gl'); const mapEl = $('.exp-map'), info = $('.exp-info'), endEl = $('.exp-end'), stick = $('.exp-stick'), knob = $('.exp-knob'), atkBtn = $('.exp-atk'), homeBtn = $('.exp-home'),
     comboBtn = $('.exp-combo'), powBtn = $('.exp-pow'), talkBtn = $('.exp-talk'), npcEl = $('.exp-npc'), teamEl = $('.exp-team'), bubsEl = $('.exp-bubs');
   const esc = (s) => String(s == null ? '' : s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]);
   const stage = $('.exp-stage');
@@ -317,7 +317,10 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   info.addEventListener('click', (e) => { const b = e.target.closest('[data-a],[data-k]'); if (!b || b.disabled) return;
     if (b.dataset.k) { const x = garden.list.find((y) => y.key === b.dataset.k); if (!x) return; if (crew.includes(x)) { if (crew.length > 1) { crew = crew.filter((y) => y !== x); if (x === leadSp) leadSp = crew[0]; } } else if (crew.length < 3) crew.push(x); else notify('Up to 3 Sprouts can go together.'); selectRegion(region); return; }
     if (b.dataset.a === 'close') close(); else if (b.dataset.a === 'go') { ac(); start(region); } else if (b.dataset.a === 'auto') { ac(); start(region, true); } });
-  function close() { stopLoop(); active = false; document.body.classList.remove('exp-on'); ui.classList.remove('play'); npcEl.classList.remove('on'); bubsEl.innerHTML = ''; disposeScene(); onEnd(); }
+  function close() { stopLoop(); active = false; document.body.classList.remove('exp-on'); ui.classList.remove('play'); npcEl.classList.remove('on'); bubsEl.innerHTML = ''; disposeScene(); releaseRenderer(); onEnd(); }
+  // the Lowlands get their own full-screen WebGL context: give it back when the trip ends, so only the island's stays in memory
+  function releaseRenderer() { if (!renderer) return; removeEventListener('resize', size); try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) {} renderer = null;
+    const c2 = canvas.cloneNode(false); c2.style.display = 'none'; canvas.replaceWith(c2); canvas = c2; }
 
   // ---------------------------------------------------------------- the world
   function ensureRenderer() {
