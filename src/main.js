@@ -144,6 +144,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
   if (L2) { try { await L2_READY; } catch (e) { console.warn('level 2 zones failed', e); } }
   islandObj = root.getObjectByName('Island');   // identity in the glTF scene; physics moves this node, not root
+  cloudTextures(root, params.get('clouds'));   // before/after trial: ?clouds=lite (colour only) or ?clouds=shared (one set for all)
   gfx.adopt(root, { level: LEVEL });   // textures: colour space, wrapping, filtering, size budget, GPU upload; Level 2 material looks
   pondWater = root.getObjectByName('Pond_Water') || null;
   if (pondWater && L2 && L2.lagoon) setupRipples(pondWater);
@@ -281,6 +282,19 @@ function grassTopY(root, cx, cz, box) {   // highest grass vertex near the centr
 }
 
 // ------------------------------------------------------------------ clouds: upright spring-mass jiggle + vertex-shader impact ripples, heightfield collider
+// Cloud textures are ~60% of graphics memory (17 clouds x colour/normal/roughness at 512²). Trial modes, nothing changes without ?clouds=
+function cloudTextures(root, mode) {
+  if (mode !== 'lite' && mode !== 'shared') return; const C = root.getObjectByName('Clouds'); if (!C) return;
+  let donor = null; C.traverse((o) => { if (!donor && o.isMesh && /Cloud_04/.test(o.name + (o.parent && o.parent.name))) donor = o.material; });
+  const drop = new Set();
+  const isCloud = (o) => { for (; o && o !== C; o = o.parent) if (/^Cloud_\d/.test(o.name)) return true; return false; };   // the group also holds Waterfall_Pool
+  C.traverse((o) => { if (!o.isMesh || !isCloud(o)) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) { if (!m || !m.map) continue;
+      if (mode === 'lite') { if (m.normalMap) drop.add(m.normalMap); if (m.roughnessMap) drop.add(m.roughnessMap); m.normalMap = null; m.roughnessMap = null; m.roughness = Math.max(m.roughness, 0.85); }
+      else if (donor && m !== donor) { for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== donor[k]) { drop.add(m[k]); m[k] = donor[k]; } }
+      m.needsUpdate = true; } });
+  for (const t of drop) t.dispose(); window.__cloudTex = { mode, dropped: drop.size };
+}
 function setupClouds(root) {
   const clouds = []; root.getObjectByName('Clouds').children.forEach(o => { if (/^Cloud_/.test(o.name)) clouds.push(o); });
   const pool = root.getObjectByName('Waterfall_Pool') || root.getObjectByName('Pond_Water'); if (pool) new THREE.Box3().setFromObject(pool).getCenter(poolCenter);
