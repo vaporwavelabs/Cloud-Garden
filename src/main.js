@@ -144,7 +144,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
   if (L2) { try { await L2_READY; } catch (e) { console.warn('level 2 zones failed', e); } }
   islandObj = root.getObjectByName('Island');   // identity in the glTF scene; physics moves this node, not root
-  cloudTextures(root, params.get('clouds'));   // before/after trial: ?clouds=lite (colour only) or ?clouds=shared (one set for all)
+  cloudTextures(root, params.get('clouds') || 'shared');   // Thalrex picked one shared texture set for all clouds (2026-12-20, ~43 MB less); ?clouds=full keeps each cloud's own
   gfx.adopt(root, { level: LEVEL });   // textures: colour space, wrapping, filtering, size budget, GPU upload; Level 2 material looks
   pondWater = root.getObjectByName('Pond_Water') || null;
   if (pondWater && L2 && L2.lagoon) setupRipples(pondWater);
