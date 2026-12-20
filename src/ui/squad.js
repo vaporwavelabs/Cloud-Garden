@@ -175,7 +175,7 @@ export function createSquads(api) {
     if (c) toggleUnit(+c.dataset.u);
     else if (g) { if (held) { held = false; return; } const k = g.dataset.g; if (/^[AB]$/.test(k) && !Q.groups[k]) saveGroup(k); else pickGroup(k); }
     else if (o) order(o.dataset.o);
-    else if (d) { if (d.dataset.d === 'wall') { const on = api.houseDbg && api.houseDbg(); api.toast(on ? '🧱 Collision view: red blocks, green is walkable, orange railings' : '🧱 Collision view off', 1600); sync(true); } else resize(+d.dataset.d); }
+    else if (d) { resize(+d.dataset.d); }
   });
   map.addEventListener('pointerdown', (e) => {
     if (!Q) return; e.preventDefault(); e.stopPropagation(); const r = map.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
@@ -194,7 +194,7 @@ export function createSquads(api) {
     const html = `<div class="sq-row">${sq.units.map(chipHtml).join('')}</div>
       <div class="sq-row"><button type="button" class="sq-grp${Q.selName === 'all' ? ' on' : ''}" data-g="all">All ${sq.units.length}</button><button type="button" class="sq-grp${Q.selName === 'sprig' ? ' on' : ''}" data-g="sprig">🌿</button><button type="button" class="sq-grp${Q.selName === 'pod' ? ' on' : ''}" data-g="pod">🫛</button>
         ${['A', 'B'].map((g) => `<button type="button" class="sq-grp${Q.groups[g] ? ' set' : ''}${Q.selName === g ? ' on' : ''}" data-g="${g}" title="Tap to pick, hold to save">${g}${Q.groups[g] ? '·' + Q.groups[g].length : '+'}</button>`).join('')}
-        <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button>${api.houseDbg ? '<button type="button" class="sq-dev" data-d="wall" title="Show collision">🧱</button>' : ''}</div>
+        <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button></div>
       <div class="sq-row">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord" data-o="${k}"><b>${SQ_ORDERS[k].icon}</b>${SQ_ORDERS[k].name}</button>`).join('')}<span class="sq-grp" style="cursor:default">✔ ${picked}</span></div>`;
     // rebuild only when buttons change; health bars and regrow timers update in place, so taps never land on a replaced button
     const sig = html.replace(/transform:scaleX\([^)]*\)/g, '').replace(/⏳\d+/g, '⏳');
@@ -222,7 +222,8 @@ export function createSquads(api) {
   // ------------------------------------------------------------------ simulation
   const v2 = new THREE.Vector3();
   function steer(u, tx, tz, dt, near = 0.4, spd = u.T.speed) {
-    const dx = tx - u.pos.x, dz = tz - u.pos.z, d = Math.hypot(dx, dz); let mx = 0, mz = 0; if (d > near) { mx = dx / d; mz = dz / d; }
+    let dx = tx - u.pos.x, dz = tz - u.pos.z; const d = Math.hypot(dx, dz); let mx = 0, mz = 0;
+    if (d > near) { const w = api.nav && api.nav(u, tx, tz); if (w && !w.last) { dx = w.x - u.pos.x; dz = w.z - u.pos.z; } const dd = Math.hypot(dx, dz) || 1; mx = dx / dd; mz = dz / dd; }   // nav mesh waypoint round the house
     for (const o of u.sq.units) { if (o === u || o.dead) continue; const ox = u.pos.x - o.pos.x, oz = u.pos.z - o.pos.z, od = Math.hypot(ox, oz); if (od < 0.65 && od > 1e-4) { mx += ox / od * 0.9; mz += oz / od * 0.9; } }
     v2.set(mx * spd, 0, mz * spd); u.vel.lerp(v2, 1 - Math.exp(-dt * 8));
     let nx = u.pos.x + u.vel.x * dt, nz = u.pos.z + u.vel.z * dt;

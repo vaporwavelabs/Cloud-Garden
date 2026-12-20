@@ -150,6 +150,13 @@
       else if (n !== cur) b.onclick = function () { setMsg('Going to the Level ' + n + ' island…'); P.setLevel(n); };
       lv.appendChild(b);
     })(n);
+    // Battle Lab (dev level) next to the islands: starts the game straight in the lab, with the light island behind it
+    (function () {
+      var b = el('button', 'who-chip lvl lab'); b.type = 'button';
+      if (!pickDone) { b.appendChild(el('span', 'lv-i', '🧪')); b.appendChild(el('span', 'lv-n', 'Battle Lab')); b.appendChild(el('span', 'lv-s', 'Dev level · squads')); b.onclick = function () { B.lab = true; chooseLevel(P.level()); setMsg('Loading the Battle Lab…'); }; }
+      else { b.textContent = '🧪 Battle Lab'; if (B.lab) { b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); } else b.onclick = function () { setMsg('Going to the Battle Lab…'); var u = new URL(location.href); u.searchParams.set('lab', '1'); location.href = u.href; }; }
+      lv.appendChild(b);
+    })();
     box.appendChild(lv);
     if (whoOpen || (!me.name && others.length)) {
       var list = el('div', 'who-list');
@@ -398,7 +405,7 @@
     var q = +Q.get('level'); if (q >= 1 && q <= MAX_LEVEL) return q;
     var c = +readJSON('sg.level', P.unlocked()) || 1; return Math.max(1, Math.min(P.unlocked(), c));
   };
-  P.setLevel = function (n) { if (n < 1 || n > P.unlocked()) return; lsSet('sg.level', String(n)); persist(true); var u = new URL(location.href); u.searchParams.delete('level'); if (u.href !== location.href) location.href = u.href; else reloadSoon(); };
+  P.setLevel = function (n) { if (n < 1 || n > P.unlocked()) return; lsSet('sg.level', String(n)); persist(true); var u = new URL(location.href); u.searchParams.delete('level'); u.searchParams.delete('lab'); if (u.href !== location.href) location.href = u.href; else reloadSoon(); };
   function reloadSoon() { setTimeout(function () { location.reload(); }, 60); }
 
   // the Claude preview's per-person storage (absent everywhere else)
@@ -483,6 +490,7 @@
 
   // ---------------------------------------------------------------- which island: full or light
   function pickIsland() {
+    if (B.lab) return Promise.resolve(true);   // the Battle Lab only needs the light island behind it
     var forced = Q.get('quality') === 'low' || Q.has('lite') || lsGet('cg.lite') === '1';
     if (Q.has('full')) { lsSet('cg.lite', '0'); return Promise.resolve(false); }
     if (forced) return Promise.resolve(true);
@@ -511,7 +519,8 @@
   // ---------------------------------------------------------------- start: code first, then the island
   function start() {
     B.stage = 'code';
-    if (+Q.get('level') >= 1 && +Q.get('level') <= MAX_LEVEL) chooseLevel(P.level());
+    if (Q.has('lab')) { B.lab = true; chooseLevel(P.level()); setMsg('Loading the Battle Lab…'); }
+    else if (+Q.get('level') >= 1 && +Q.get('level') <= MAX_LEVEL) chooseLevel(P.level());
     else { document.documentElement.classList.add('cg-picking'); setMsg('Choose your island'); }
     var t0 = performance.now();
     var dev = Q.has('dev');

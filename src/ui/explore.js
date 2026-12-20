@@ -332,10 +332,11 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (stt.health < maxHealth(stt) * 0.3) return `${s.name} is too hurt to explore. Let it rest and eat first.`;
     if (stt.energy < 20) return `${s.name} is too tired. Let it nap first.`;
     return ''; }
-  function open(s) { closeRunReport();
+  function open(s, startRegion) { closeRunReport();
     if (active) return false; leadSp = s || garden.list.find((x) => x.ready); if (!leadSp || !leadSp.ready) { notify('Plant a Sprout first.', 'Explorers need a grown Sprout.'); return false; }
     active = true; document.body.classList.add('exp-on'); ui.classList.remove('play'); mapEl.style.display = 'block'; endEl.classList.remove('on'); npcEl.classList.remove('on'); canvas.style.display = 'none';
     crew = [leadSp, ...garden.list.filter((x) => x !== leadSp && x.ready && !canGo(x))].slice(0, 3);
+    if (startRegion && REGIONS[startRegion]) region = startRegion;
     selectRegion(region); onStart(); return true;
   }
   function selectRegion(k) {
@@ -373,6 +374,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   function disposeScene() { if (!scene) return; if (E && E.team) for (const m of E.team) { m.mixer.stopAllAction(); if (m.model.parent) m.model.parent.remove(m.model); }   // the Sprout copies share materials with the real ones: keep them
     scene.traverse((n) => { if (n.geometry) n.geometry.dispose(); const ms = n.material ? (Array.isArray(n.material) ? n.material : [n.material]) : []; for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); } }); scene = null; E = null; }
 
+  const NAV_DEV = /[?&]nav=1/.test(location.search);
   let HOUSE = null, HL = null, HB = null;   // the Blue House on battle maps: plan, walking, built meshes
   function height(x, z) { const h = baseHeight(x, z); return HOUSE ? HOUSE.groundAt(x, z, h) : h; }
   function baseHeight(x, z) {
@@ -423,7 +425,11 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const inst = (geo2, mat, list, shadow = true) => { const im = new THREE.InstancedMesh(geo2, mat, list.length); list.forEach((t, i) => { Q.setFromEuler(E3.set(t.rx || 0, t.ry || 0, t.rz || 0)); M4.compose(V.set(t.x, t.y, t.z), Q, S3.set(t.sx, t.sy ?? t.sx, t.sz ?? t.sx)); im.setMatrixAt(i, M4); if (t.c) im.setColorAt(i, t.c); });
       im.castShadow = shadow; im.receiveShadow = true; scene.add(im); return im; };
     const colliders = [];
-    if (HOUSE) { HB = HOUSE.build(); HL = houseLevel(HOUSE, HB); colliders.push(...HL.colliders); }
+    if (HOUSE) { HB = HOUSE.build(); HL = houseLevel(HOUSE, HB); colliders.push(...HL.colliders);
+      if (NAV_DEV) {   // dev only (?nav=1): the collision wireframe and the nav mesh cells built from it
+        HB.dbg.visible = true; const cells = HL.navCells(), geo = new THREE.PlaneGeometry(HL.CS * 0.8, HL.CS * 0.8); geo.rotateX(-Math.PI / 2);
+        const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false }), cells.length), M4 = new THREE.Matrix4(), C0 = new THREE.Color('#39ff5a'), C1 = new THREE.Color('#4cc9ff');
+        cells.forEach((c, i) => { M4.makeTranslation(c.x, c.L ? HL.upperYAt(c.x, c.z) + 0.06 : height(c.x, c.z) + 0.1, c.z); im.setMatrixAt(i, M4); im.setColorAt(i, c.L ? C1 : C0); }); im.renderOrder = 5; scene.add(im); } }
     const LZ = -LEN * 0.55, LS = (k.length % 2) ? 1 : -1, LEDGE = { x: pathX(LZ) + LS * 9.5, z: LZ, side: LS };
     // trees: everywhere off the corridor, a few inside it
     const trunks = [], crowns = [], cones = [], caps = [];
@@ -933,7 +939,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     return v;
   }
   function goTo(m, x, z, dt, near = 0.6, fast = 1) {
-    if (HL && m !== lead()) { const L = lead(), r = HL.route(m, x, z, !!L.lvl && HL.onUpper(x, z)); if (r) { const d0 = Math.hypot(x - m.pos.x, z - m.pos.z); goRaw(m, r.x, r.z, dt, 0.2, fast); return Math.max(d0, near + 1); } }
+    if (HL && m !== lead()) { const L = lead(), r = HL.navStep(m, x, z, L.lvl && HL.onUpper(x, z) ? 1 : 0); if (r && !r.last) { const d0 = Math.hypot(x - m.pos.x, z - m.pos.z); goRaw(m, r.x, r.z, dt, 0.2, fast); return Math.max(d0, near + 1); } }
     return goRaw(m, x, z, dt, near, fast); }
   function goRaw(m, x, z, dt, near = 0.6, fast = 1) { const dx = x - m.pos.x, dz = z - m.pos.z, d = Math.hypot(dx, dz); const L = lead(); const far = dist2(m.pos, L.pos) > 9 ? 1.5 : 1;
     const sp2 = 3.6 * fast * far * (m.st.energy < 5 ? 0.6 : 1) * (inRiver(m.pos.x, m.pos.z) && !m.gb.wade ? 0.6 : 1); if (d > near) moveMember(m, dx / d, dz / d, sp2, dt); else moveMember(m, 0, 0, 0, dt); return d; }
@@ -1063,7 +1069,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       const chase = tgt && (d < f.sense || tgt.isUnit || (f.taunt && f.taunt.m === tgt && d < f.sense * 1.7)) && tgt.pos.z < 2.5 && Math.hypot(tgt.pos.x - LIFT.x, tgt.pos.z - LIFT.z) > 2.6 && !(f.frozen > 0);
       let tx = 0, tz = 0, sp2 = 0;
       if (f.frozen > 0) { f.frozen -= dt; }
-      else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) { if (tgt.soldier) squads.hurtUnit(tgt, f); else if (tgt.isUnit) rts.hurtUnit(tgt, f); else hurt(tgt, f); } }
+      else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; if (HL) { const w = HL.navStep(f.navA || (f.navA = { pos: o.position, lvl: 0 }), tgt.pos.x, tgt.pos.z, 0); if (w && !w.last) { const wd = Math.hypot(w.x - o.position.x, w.z - o.position.z) || 1; tx = (w.x - o.position.x) / wd; tz = (w.z - o.position.z) / wd; } } sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) { if (tgt.soldier) squads.hurtUnit(tgt, f); else if (tgt.isUnit) rts.hurtUnit(tgt, f); else hurt(tgt, f); } }
       else { const rg = rts.raidGoal(f); if (rg) f.wander = new THREE.Vector3(rg.x, 0, rg.z); else if (!f.wander || Math.random() < dt * 0.25) { const a = Math.random() * 6.28; f.wander = new THREE.Vector3(f.home.x + Math.cos(a) * 3, 0, f.home.z + Math.sin(a) * 3); }
         const wx = f.wander.x - o.position.x, wz = f.wander.z - o.position.z, wd = Math.hypot(wx, wz); if (wd > 0.3) { tx = wx / wd; tz = wz / wd; sp2 = f.speed * 0.35; } }
       if (!chase || d > f.r + 0.45) { o.position.x += tx * sp2 * dt; o.position.z += tz * sp2 * dt; }
@@ -1298,7 +1304,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), say: (...a) => say(...a), blocked: (...a) => blocked(...a), esc });
   const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, LEN, lead: () => lead(), alive: () => alive(),
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
-    toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), houseDbg: () => { if (!HB) return false; HB.dbg.visible = !HB.dbg.visible; return HB.dbg.visible; }, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
+    toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : null, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
   function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead();
     teamEl.innerHTML = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
       return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}"><div class="nm"><span>${m.emoT > 0 && m.emo ? m.emo : P.emoji} ${esc(m.name)}${E.tactic === 'flank' && E.decoy === m ? ' <b class="tac">🎭 decoy</b>' : ''}</span><span>${m.out ? '💫' : `❤️${Math.round(m.st.health)}`} 🎒${bagUsed(m.st)}/${bagSlots(m.st)}${medFor(m) ? ' 🩹' + bagCount(m.st, 'med', 'balm') : ''}</span></div>
@@ -1350,5 +1356,5 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     close(); if (rep) setTimeout(() => showRunReport(rep), 350); });
 
   return { open, close, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
-    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };
+    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, memory: () => (active && renderer ? { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, region: E ? region : null } : null), _nav: () => HL, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };
 }

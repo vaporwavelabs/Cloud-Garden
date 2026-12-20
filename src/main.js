@@ -31,6 +31,7 @@ import { createPlantLevel } from './ui/plant-level.js';
 import { FluidSim, IslandCollider } from './fluid/fluid-core.js';
 import { FluidRenderer, FluidPass } from './fluid/fluid-render.js';
 import { createGfx } from './engine/gfx.js';
+import { createAssets } from './engine/assets.js';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
@@ -168,7 +169,14 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   if (maxSproutLevel() >= 2 && envUnlocked() < Math.min(3, maxSproutLevel())) unlockIsland(Math.min(3, maxSproutLevel()), null, true);
   renderLevelSeg();
   // Explore mode: a Sprout leaves the island to forage in the Lowlands (own renderer; the island loop pauses meanwhile)
-  explore = createExplore({ game, garden, notify, onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); }, onEnd: () => { last = performance.now(); } });
+  // Asset manager: only the area on screen keeps its graphics in GPU memory (engine/assets.js).
+  // While a Sprout is in the Lowlands the island's textures and meshes are unloaded; they come back on return.
+  assets = createAssets({ renderer, onChange: () => renderAssetInfo() });
+  assets.define('island', { label: (LEVEL_NAMES[LEVEL] || 'Island') + ' island', roots: () => [scene] });
+  assets.define('lowlands', { label: 'Lowlands', info: () => (explore && explore.memory ? explore.memory() : null) });
+  window.__assets = assets;
+  explore = createExplore({ game, garden, notify, onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); assets.unload('island'); },
+    onEnd: () => { last = performance.now(); assets.load('island'); } });
   window.__explore = explore;
   profile = createProfile({ game, garden, onExplore: (sp) => { if (explore) explore.open(sp); }, onView: (sp) => { if (sproutView) sproutView.pick(sp.id); } }); window.__profile = profile;
   // Player & saves: progress is saved on this device every few seconds (and to the viewer's own storage in the preview);
@@ -196,6 +204,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
     try { voice.unlock(); } catch (e) {} plantLevel.sfx.unlock();
     // a returning player (Sprouts already planted) gets a short swoop and a hello, not the long glide and the planting level
     const returning = garden.list.length > 0;
+    if (window.__boot && window.__boot.lab) { launcher.hide(); startLocation(); openBattleLab(); return; }   // Battle Lab picked on the start screen: no island intro
     launcher.hide(); introGlide(() => { if (!SKIP_INTRO && !returning) plantLevel.start({ intro: true }); else { startLocation(); if (!SKIP_INTRO) greetPlayer(); } }, returning ? 1.8 : 0);
   }));
   renderCard();
@@ -230,10 +239,21 @@ function showGrowCard(n, sp) {
   d.querySelector('.gc-later').onclick = () => { d.remove(); notify('You can grow the island any time.', 'Menu → Island → Level ' + n); };
   document.body.appendChild(d);
 }
+let assets = null;
+function renderAssetInfo() { const e = document.getElementById('assetInfo'); if (e && assets) e.textContent = '📦 In memory now: ' + assets.summary(); }
+/** the Battle Lab (dev level) straight from the menu: the island is unloaded while it runs */
+function openBattleLab() {
+  const go = (n) => { const sp = garden && garden.list.find((x) => x.ready); if (sp && explore) { setMenu(false); explore.open(sp, 'battlelab'); return; }
+    if (garden && garden.list.length && n > 0) { setTimeout(() => go(n - 1), 500); return; }
+    notify('The Battle Lab needs a grown Sprout.', 'Plant one on the island first. It will lead the soldiers.'); };
+  go(40);
+}
 function renderLevelSeg() {
   const seg = document.getElementById('levelSeg'); if (!seg) return; const unl = envUnlocked(); seg.textContent = '';
   for (let n = 1; n <= 3; n++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = (n > unl ? '🔒 ' : '') + 'Level ' + n; b.title = n > unl ? `Unlocks when a Sprout reaches level ${n}` : LEVEL_NAMES[n];
     b.classList.toggle('on', n === LEVEL); b.disabled = n > unl; if (n !== LEVEL && n <= unl) b.onclick = () => goToLevel(n); seg.appendChild(b); }
+  { const b = document.createElement('button'); b.type = 'button'; b.textContent = '🧪 Battle Lab'; b.title = 'Dev level: squads, recon and the Blue House'; b.onclick = openBattleLab; seg.appendChild(b); }
+  renderAssetInfo();
   const h = document.getElementById('levelHint'); if (h) h.textContent = unl < 3 ? `Level ${unl + 1} unlocks when a Sprout reaches level ${unl + 1}.` : LEVEL_NAMES[LEVEL];
 }
 window.__levels = { unlockIsland, showGrowCard, envUnlocked, goToLevel, LEVEL };
@@ -811,7 +831,7 @@ function onPageVisibility() {
 if (quality === 'low') setQuality('low');
 
 // ------------------------------------------------------------------ menu bar (all inputs live here; the main screen stays clean)
-function setMenu(open) { document.body.classList.toggle('menu-open', open); $('menuBtn').setAttribute('aria-expanded', open); }
+function setMenu(open) { if (open) renderAssetInfo(); document.body.classList.toggle('menu-open', open); $('menuBtn').setAttribute('aria-expanded', open); }
 $('menuBtn').onclick = () => setMenu(!document.body.classList.contains('menu-open'));
 $('menuClose').onclick = () => setMenu(false);
 $('scrim').addEventListener('pointerdown', (e) => { e.preventDefault(); setMenu(false); });

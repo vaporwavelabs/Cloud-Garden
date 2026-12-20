@@ -256,5 +256,58 @@ export function houseLevel(house, built) {
   }
   const onUpper = (wx, wz) => { const p = toLocal(wx, wz); return inRect(p, DECK) || inRect(p, STAIR); };
   const inRoom = (wx, wz) => { const p = toLocal(wx, wz); return ROOM.some((r) => inRect(p, r, 0.2)); };
-  return { colliders, move, route, onUpper, inRoom, upperYAt: (wx, wz) => y0 + upperY(toLocal(wx, wz)) };
+
+  // ---------------------------------------------------------------- navigation mesh
+  // Thalrex's wireframes as a nav grid in house space: layer 0 = ground (the plaza, the floor under the deck and the
+  // grass around), layer 1 = the deck and the stair. A cell is walkable when it is green in the wireframe and an agent
+  // fits (not within AGENT of a red wall). The stair's foot joins the two layers. A* over 8 neighbours, then the path
+  // is pulled straight wherever there is a clear line.
+  const CS = 0.5, NX0 = PLAZA.x0 - 3, NX1 = PLAZA.x1 + 3, NZ0 = PLAZA.z0 - 3, NZ1 = PLAZA.z1 + 3, AGENT = 0.36;
+  const GW = Math.ceil((NX1 - NX0) / CS), GH = Math.ceil((NZ1 - NZ0) / CS), N = GW * GH;
+  const segDist = (x, z, [x0, z0, x1, z1]) => { const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1; let t = ((x - x0) * dx + (z - z0) * dz) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(x - x0 - dx * t, z - z0 - dz * t); };
+  const walk = [new Uint8Array(N), new Uint8Array(N)];
+  const cx = (i) => NX0 + (i + 0.5) * CS, cz = (j) => NZ0 + (j + 0.5) * CS;
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const x = cx(i), z = cz(j), k = j * GW + i;
+    walk[0][k] = segs.ground.every((sg) => segDist(x, z, sg) > AGENT) && !(x > STAIR.x0 - 0.1 && x < STAIR.x1 - 0.6 && z > STAIR.z0 - 0.3 && z < STAIR.z1 + 0.3) ? 1 : 0;
+    const onDeck = inRect({ x, z }, DECK, -0.3), onStair = x >= STAIR.x0 - 0.3 && x <= STAIR.x1 && z > STAIR.z0 + 0.2 && z < STAIR.z1 - 0.2;
+    walk[1][k] = (onDeck || onStair) && segs.upper.every((sg) => segDist(x, z, sg) > AGENT) ? 1 : 0; }
+  const cellOf = (p) => ({ i: Math.floor((p.x - NX0) / CS), j: Math.floor((p.z - NZ0) / CS) });
+  const okCell = (L, i, j) => i >= 0 && j >= 0 && i < GW && j < GH && walk[L][j * GW + i] === 1;
+  const footI = Math.floor((STAIR.x1 + 0.25 - NX0) / CS), topI = footI - 1;   // the ground cell at the foot and the stair cell above it
+  function nearestOk(L, i, j) { if (okCell(L, i, j)) return { i, j }; for (let r = 1; r < 5; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if ((Math.abs(di) === r || Math.abs(dj) === r) && okCell(L, i + di, j + dj)) return { i: i + di, j: j + dj }; return null; }
+  function astar(L0, s, L1, g) {
+    const key = (L, i, j) => (L * GH + j) * GW + i, open = [], gs = new Map(), from = new Map(), h = (L, i, j) => Math.hypot(i - g.i, j - g.j) + (L !== L1 ? 2 : 0);
+    const push = (n) => { open.push(n); let c = open.length - 1; while (c > 0) { const p2 = (c - 1) >> 1; if (open[p2].f <= open[c].f) break; [open[p2], open[c]] = [open[c], open[p2]]; c = p2; } };
+    const pop = () => { const top = open[0], last = open.pop(); if (open.length) { open[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < open.length && open[l].f < open[m].f) m = l; if (r < open.length && open[r].f < open[m].f) m = r; if (m === c) break; [open[m], open[c]] = [open[c], open[m]]; c = m; } } return top; };
+    const k0 = key(L0, s.i, s.j); gs.set(k0, 0); push({ L: L0, i: s.i, j: s.j, f: h(L0, s.i, s.j) }); let steps = 0;
+    while (open.length && steps++ < 6000) { const n = pop(), kn = key(n.L, n.i, n.j), gn = gs.get(kn);
+      if (n.L === L1 && n.i === g.i && n.j === g.j) { const out = []; let k = kn; while (k !== undefined) { const L = Math.floor(k / (GW * GH)), r = k - L * GW * GH; out.push({ L, i: r % GW, j: Math.floor(r / GW) }); k = from.get(k); } return out.reverse(); }
+      const nb = []; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const i = n.i + di, j = n.j + dj; if (!okCell(n.L, i, j)) continue; if (di && dj && (!okCell(n.L, n.i + di, n.j) || !okCell(n.L, n.i, n.j + dj))) continue; nb.push([n.L, i, j, di && dj ? 1.414 : 1]); }
+      // the stair joins the layers at its foot
+      const stairZ = cz(n.j) > STAIR.z0 + 0.2 && cz(n.j) < STAIR.z1 - 0.2; if (stairZ && n.L === 0 && n.i === footI && okCell(1, topI, n.j)) nb.push([1, topI, n.j, 1]); if (stairZ && n.L === 1 && n.i === topI && okCell(0, footI, n.j)) nb.push([0, footI, n.j, 1]);
+      for (const [L, i, j, c] of nb) { const k = key(L, i, j), gg = gn + c; if (gs.has(k) && gs.get(k) <= gg) continue; gs.set(k, gg); from.set(k, kn); push({ L, i, j, f: gg + h(L, i, j) }); } }
+    return null;
+  }
+  function clear(L, a, b) { const n = Math.ceil(Math.hypot(b.i - a.i, b.j - a.j) * 2); for (let t = 0; t <= n; t++) { const i = Math.round(a.i + (b.i - a.i) * t / n), j = Math.round(a.j + (b.j - a.j) * t / n); if (!okCell(L, i, j) || !okCell(L, i + 1, j) && !okCell(L, i - 1, j)) return false; } return true; }
+  function smoothPath(cells) { const out = [cells[0]]; let a = 0; while (a < cells.length - 1) { let b = cells.length - 1; while (b > a + 1 && (cells[b].L !== cells[a].L || !clear(cells[a].L, cells[a], cells[b]) || cells.slice(a, b).some((c) => c.L !== cells[a].L))) b--; out.push(cells[b]); a = b; } return out; }
+  const inArea = (p, pad = 0) => p.x > NX0 + 1 - pad && p.x < NX1 - 1 + pad && p.z > NZ0 + 1 - pad && p.z < NZ1 - 1 + pad;
+  /**
+   * Next point to head for (world), for an agent at its pos and level going to (tx, tz) on level wantL, or null when the
+   * house is not in the way (both ends outside the nav area and the straight line misses it) or the agent is close.
+   */
+  function navStep(a, tx, tz, wantL = 0) {
+    const p = toLocal(a.pos.x, a.pos.z), q = toLocal(tx, tz), L0 = a.lvl ? 1 : 0;
+    if (!inArea(p) && !inArea(q)) { const mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2; if (!inArea({ x: mx, z: mz }, -2)) return null; }
+    const now = performance.now(), N2 = a._nav;
+    if (!N2 || now - N2.t > 600 || Math.hypot(N2.q.x - q.x, N2.q.z - q.z) > 1 || N2.L0 !== L0 || N2.wantL !== wantL) {
+      const s0 = cellOf(p), g0 = cellOf({ x: Math.max(NX0 + 0.3, Math.min(NX1 - 0.3, q.x)), z: Math.max(NZ0 + 0.3, Math.min(NZ1 - 0.3, q.z)) }), s = nearestOk(L0, s0.i, s0.j), g = nearestOk(wantL, g0.i, g0.j);
+      const cells = s && g ? astar(L0, s, wantL, g) : null; a._nav = { t: now, q, L0, wantL, pts: cells ? smoothPath(cells).slice(1).map((c) => ({ L: c.L, ...toWorld(cx(c.i), cz(c.j)) })) : null, i: 0 }; }
+    const st = a._nav; if (!st.pts || !st.pts.length) return null;
+    while (st.i < st.pts.length - 1 && Math.hypot(st.pts[st.i].x - a.pos.x, st.pts[st.i].z - a.pos.z) < 0.45) st.i++;
+    const w = st.pts[st.i]; if (st.i === st.pts.length - 1 && st.pts[st.i].L === wantL) return Math.hypot(w.x - a.pos.x, w.z - a.pos.z) < 0.3 ? null : { x: tx, z: tz, last: true };
+    return w;
+  }
+  /** for the dev overlay: the walkable cells of both layers */
+  const navCells = () => { const out = []; for (let L = 0; L < 2; L++) for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) if (walk[L][j * GW + i]) out.push({ L, x: cx(i), z: cz(j) }); return out; };
+  return { colliders, move, route, onUpper, inRoom, navStep, navCells, CS, upperYAt: (wx, wz) => y0 + upperY(toLocal(wx, wz)) };
 }
