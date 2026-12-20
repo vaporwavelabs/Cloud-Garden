@@ -364,7 +364,7 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
           <div class="sg-sub">${esc(sp.variety || varietyName(sp.seed, sp.vita))} · ${E.icon} ${E.element} · ${E.cls}</div></div>
           <div class="sg-lv">Lv ${st.level} · ${COIN.icon}${Math.floor(st.coins)}<div class="sg-mood">${me} ${mn}${fav ? ' · boosted' : ''}</div></div></div>
           <div class="sg-bars">${bar('EXP', st.exp, expNeed(st.level), 'exp')}${bar('Health', st.health, maxHealth(st), 'health')}${bar('Hunger', st.hunger, 100, 'hunger')}${bar('Thirst', st.thirst, 100, 'thirst')}${bar('Energy', st.energy, 100, 'energy')}${bar('Happy', st.happy, 100, 'happy')}</div>
-          <div class="sg-acts"><button data-a="profile" class="sg-prof">📇 Open profile <small>care · wardrobe · bag · shop · skills</small></button><button data-a="explore">🧭 Explore</button><button data-a="view">👀 View</button></div>
+          <div class="sg-acts"><button data-a="profile" class="sg-prof">📇 Open profile <small>care · wardrobe · bag · shop · skills</small></button><button data-a="explore">🧭 Explore</button>${S.lastRun ? '<button data-a="lastrun">📜 Last run</button>' : ''}<button data-a="view">👀 View</button></div>
           ${doing ? `<div class="sg-tal"><b>${doing}</b></div>` : ''}</div>`;
       }
       if (garden.list.length && garden.list.length < garden.max) h += `<button class="sg-btn pri" data-a="plantmenu" style="width:100%">🌱 Plant another Sprout (${garden.list.length}/${garden.max})</button>`;
@@ -405,6 +405,7 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
     else if (a === 'tonic' && sp) act.tonic(sp);
     else if (a === 'view' && sp) { setOpen(false); onViewSprout(sp); }
     else if (a === 'explore' && sp) { setOpen(false); onExplore(sp); }
+    else if (a === 'lastrun') { if (window.__explore && window.__explore.lastRun) window.__explore.lastRun(); }
     else if (a === 'profile' && sp) { onProfile(sp); }
     else if (a.startsWith('profileof:')) { const w = garden.list.find((x) => x.key === a.slice(10)); if (w) onProfile(w, 'shop'); }
     else if (a.startsWith('shopfor:')) { shopFor = a.slice(8); render(true); }

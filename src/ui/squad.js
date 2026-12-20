@@ -12,7 +12,7 @@
 //    at its Sprout after a short while, as a new Lv 1 seed.
 // Runs on maps with R.battle (the 🧪 Battle Lab dev level). Nothing here is saved yet: it is a prototype.
 import * as THREE from 'three';
-import { SEEDS, seedMesh } from './rts.js';
+import { SEEDS, seedMesh, animateSeed } from './rts.js';
 
 export const SQUAD_MAX = 10;
 const LV_XP = [0, 20, 55, 105, 170];          // xp needed for Lv 1..5
@@ -175,7 +175,7 @@ export function createSquads(api) {
     if (c) toggleUnit(+c.dataset.u);
     else if (g) { if (held) { held = false; return; } const k = g.dataset.g; if (/^[AB]$/.test(k) && !Q.groups[k]) saveGroup(k); else pickGroup(k); }
     else if (o) order(o.dataset.o);
-    else if (d) resize(+d.dataset.d);
+    else if (d) { if (d.dataset.d === 'wall') { const on = api.houseDbg && api.houseDbg(); api.toast(on ? '🧱 Collision view: red blocks, green is walkable, orange railings' : '🧱 Collision view off', 1600); sync(true); } else resize(+d.dataset.d); }
   });
   map.addEventListener('pointerdown', (e) => {
     if (!Q) return; e.preventDefault(); e.stopPropagation(); const r = map.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
@@ -194,7 +194,7 @@ export function createSquads(api) {
     const html = `<div class="sq-row">${sq.units.map(chipHtml).join('')}</div>
       <div class="sq-row"><button type="button" class="sq-grp${Q.selName === 'all' ? ' on' : ''}" data-g="all">All ${sq.units.length}</button><button type="button" class="sq-grp${Q.selName === 'sprig' ? ' on' : ''}" data-g="sprig">🌿</button><button type="button" class="sq-grp${Q.selName === 'pod' ? ' on' : ''}" data-g="pod">🫛</button>
         ${['A', 'B'].map((g) => `<button type="button" class="sq-grp${Q.groups[g] ? ' set' : ''}${Q.selName === g ? ' on' : ''}" data-g="${g}" title="Tap to pick, hold to save">${g}${Q.groups[g] ? '·' + Q.groups[g].length : '+'}</button>`).join('')}
-        <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button></div>
+        <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button>${api.houseDbg ? '<button type="button" class="sq-dev" data-d="wall" title="Show collision">🧱</button>' : ''}</div>
       <div class="sq-row">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord" data-o="${k}"><b>${SQ_ORDERS[k].icon}</b>${SQ_ORDERS[k].name}</button>`).join('')}<span class="sq-grp" style="cursor:default">✔ ${picked}</span></div>`;
     // rebuild only when buttons change; health bars and regrow timers update in place, so taps never land on a replaced button
     const sig = html.replace(/transform:scaleX\([^)]*\)/g, '').replace(/⏳\d+/g, '⏳');
@@ -238,12 +238,12 @@ export function createSquads(api) {
   function strike(u, f) {
     if (u.cd > 0) return; u.cd = u.T.cd; const roll = Math.random(), dmg = dmgOf(u) * (0.85 + roll * 0.3);
     const hit = () => { if (f.dead) return; const before = f.hp; api.hitFoe(f, dmg, u, { roll }); giveXp(u, Math.max(1, Math.round((before - Math.max(0, f.hp)) * 0.25))); if (f.hp <= 0) { api.killFoe(f, []); giveXp(u, 10 + Math.round(f.F.exp)); } };
-    if (u.type === 'pod') shoot(u.pos, f.obj.position, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
+    u.atkT = 0.35; if (u.type === 'pod') shoot(u.pos, f.obj.position, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
   }
   function hitNest(u, n) {
     if (u.cd > 0 || n.dead) return; u.cd = u.T.cd; const roll = Math.random(), dmg = dmgOf(u) * (0.85 + roll * 0.3);
     const hit = () => { if (n.dead) return; n.hp -= dmg; n.flash = 0.2; n.obj.userData.hb.visible = true; giveXp(u, 1); api.dmgPop({ x: n.x, y: api.height(n.x, n.z), z: n.z }, 2.4, Math.round(dmg), roll > 0.85 ? 'y' : 'w'); if (n.hp <= 0) breakNest(n, u); };
-    if (u.type === 'pod') shoot(u.pos, { x: n.x, z: n.z }, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
+    u.atkT = 0.35; if (u.type === 'pod') shoot(u.pos, { x: n.x, z: n.z }, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
   }
   function breakNest(n, u) {
     n.dead = true; const sc = api.scene(); api.burst(n.x, api.height(n.x, n.z) + 1.5, n.z, '#b6ff5c', 30, 4); n.obj.userData.cloud.visible = false; n.obj.userData.glow.visible = false; n.obj.userData.hb.visible = false; n.obj.scale.set(1, 0.4, 1);
@@ -288,7 +288,7 @@ export function createSquads(api) {
     if (u.hp <= 0) fall(u);
   }
   function fall(u) {
-    u.dead = true; u.hp = 0; u.regrow = REGROW; u.obj.visible = false; api.burst(u.pos.x, api.height(u.pos.x, u.pos.z) + 0.4, u.pos.z, '#c9a76a', 10, 2);
+    u.dead = true; u.hp = 0; u.regrow = REGROW; Q.fallen = (Q.fallen || 0) + 1; u.obj.visible = false; api.burst(u.pos.x, api.height(u.pos.x, u.pos.z) + 0.4, u.pos.z, '#c9a76a', 10, 2);
     api.feed(`🥀 ${u.name} (Lv ${u.lv}) fell. A new seed regrows in ${REGROW}s`);
   }
   function regrow(u, quiet) {
@@ -313,7 +313,7 @@ export function createSquads(api) {
       u.obj.position.set(u.pos.x, y + Math.abs(Math.sin(u.t * (mv ? 10 : 3))) * 0.06, u.pos.z); u.obj.rotation.y = u.heading;
       const ud = u.obj.userData, bd = ud.body; bd.position.y += (0.3 - bd.position.y) * Math.min(1, dt * 10); u.flash = Math.max(0, u.flash - dt); bd.material.emissive && bd.material.emissive.set(u.flash > 0 ? '#ff6a6a' : '#000000');
       const picked = Q.sel.has(u); ud.ring.material.color.set(picked ? '#ffffff' : sq.col); ud.ring.material.opacity = picked ? 0.6 + Math.sin(Q.t * 6) * 0.3 : 0.55;
-      if (ud.star.visible) ud.star.rotation.y += dt * 3;
+      if (ud.star.visible) ud.star.rotation.y += dt * 3; animateSeed(u, dt);
       if (!foeNear8(u)) u.hp = Math.min(u.max, u.hp + dt * 1.5); } }
     // shots
     for (let i = Q.shots.length - 1; i >= 0; i--) { const s = Q.shots[i]; s.t += dt; const k = Math.min(1, s.t / s.life); s.m.position.set(s.x0 + (s.tx - s.x0) * k, s.y0 + (s.ty - s.y0) * k + Math.sin(k * Math.PI) * 0.8, s.z0 + (s.tz - s.z0) * k);
@@ -351,6 +351,6 @@ export function createSquads(api) {
 
   return { setup, tick, targetFor, hurtUnit, finish, active: () => !!Q,
     state: () => Q && { squads: [...Q.squads.values()].map((sq) => ({ who: sq.m.name, size: sq.size, units: sq.units.map((u) => ({ type: u.type, lv: u.lv, xp: u.xp, hp: Math.round(u.hp), dead: u.dead, order: u.order, x: +u.pos.x.toFixed(1), z: +u.pos.z.toFixed(1) })) })),
-      picked: pickedUnits().length, seen: +(Q.fog.reduce((a, b) => a + b, 0) / Q.fog.length).toFixed(3), nests: Q.nests.map((n) => ({ seen: !!n.seen, dead: n.dead, hp: Math.round(n.hp), guards: n.guards.filter((f) => !f.dead).length, x: +n.x.toFixed(1), z: +n.z.toFixed(1) })), caches: Q.caches.map((c) => ({ kind: c.kind, seen: !!c.seen, taken: c.taken })) },
+      picked: pickedUnits().length, seen: +(Q.fog.reduce((a, b) => a + b, 0) / Q.fog.length).toFixed(3), nests: Q.nests.map((n) => ({ seen: !!n.seen, dead: n.dead, hp: Math.round(n.hp), guards: n.guards.filter((f) => !f.dead).length, x: +n.x.toFixed(1), z: +n.z.toFixed(1) })), caches: Q.caches.map((c) => ({ kind: c.kind, seen: !!c.seen, taken: c.taken })), fallen: Q.fallen || 0 },
     _Q: () => Q, order, pickGroup, saveGroup, toggleUnit, resize, revealAll: () => { if (Q) { Q.fog.fill(1); vision(); } }, fall: (u) => fall(u) };
 }

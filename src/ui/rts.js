@@ -31,12 +31,37 @@ export function seedMesh(type) {
   const eyeM = new THREE.MeshBasicMaterial({ color: '#1d1430' }); for (const sx of [-0.08, 0.08]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), eyeM); e.position.set(sx, 0.36, 0.21); g.add(e); }
   const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), mat(T.leaf)); leaf.scale.set(1.5, 0.3, 0.7); leaf.position.set(0.06, 0.62, 0); leaf.rotation.z = -0.5; g.add(leaf);
   if (type === 'sprig') { if (!seedMesh.cap) seedMesh.cap = mat('#5a3a20'); const cap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), seedMesh.cap); cap.position.y = 0.4; g.add(cap);
-    const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 4), mat('#c9a76a')); spear.position.set(0.26, 0.35, 0.05); spear.rotation.x = 0.4; g.add(spear); }
+    const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 4), mat('#c9a76a')); spear.position.set(0.26, 0.35, 0.05); spear.rotation.x = 0.4; g.add(spear); g.userData.spear = spear; }
   else { const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.02, 5, 10), eyeM); mouth.position.set(0, 0.25, 0.235); g.add(mouth); }
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.34, 20), new THREE.MeshBasicMaterial({ color: '#7fd3ff', transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; g.add(ring);
   g.traverse((o) => { if (o.isMesh && o !== ring) o.castShadow = true; });
-  g.userData = { body, ring };
+  g.userData = { ...g.userData, body, ring, leaf, base: { leafZ: leaf.rotation.z } };
   return g;
+}
+/** procedural moves for a battle seed: walk (waddle, lean, leaf flap), idle (breathing, looking around), fight (spear thrust or
+ *  pod throw) and flinch when hit. u: { obj, vel, t, type, atkT, flash }. Call every frame after the position is set. */
+export function animateSeed(u, dt) {
+  const ud = u.obj.userData, b = ud.body, sp = Math.hypot(u.vel.x, u.vel.z), t = u.t;
+  u.atkT = Math.max(0, (u.atkT || 0) - dt);
+  let lean = 0, roll = 0, sy = 1, sxz = 1, fwd = 0, look = 0;
+  if (u.atkT > 0) {                                   // fight: wind up, then strike
+    const k = 1 - u.atkT / 0.35, hit = k < 0.35 ? -k / 0.35 : Math.sin((k - 0.35) / 0.65 * Math.PI);
+    if (u.type === 'pod') { sy = 1 - Math.max(0, -hit) * 0.18 + Math.max(0, hit) * 0.12; sxz = 2 - sy; lean = -hit * 0.25; }
+    else { lean = hit * 0.45; fwd = Math.max(0, hit) * 0.18; if (ud.spear) { ud.spear.rotation.x = 0.4 + hit * 1.1; ud.spear.position.z = 0.05 + Math.max(0, hit) * 0.25; } }
+  } else if (sp > 0.3) {                              // walk
+    lean = Math.min(0.22, sp * 0.06); roll = Math.sin(t * 11) * 0.13; sy = 1 + Math.abs(Math.sin(t * 11)) * 0.05;
+    if (ud.spear) { ud.spear.rotation.x += (0.4 + Math.sin(t * 11) * 0.25 - ud.spear.rotation.x) * Math.min(1, dt * 12); ud.spear.position.z = 0.05; }
+  } else {                                            // idle: breathe, glance around now and then
+    sy = 1 + Math.sin(t * 2.2) * 0.035; sxz = 1 - Math.sin(t * 2.2) * 0.02; look = Math.sin(t * 0.7 + (u.slot || u.idx || 0)) > 0.85 ? Math.sin(t * 2) * 0.5 : 0;
+    if (ud.spear) { ud.spear.rotation.x += (0.4 - ud.spear.rotation.x) * Math.min(1, dt * 6); ud.spear.position.z = 0.05; }
+  }
+  if (u.flash > 0) lean -= 0.3 * (u.flash / 0.25);     // flinch when hit
+  const e = Math.min(1, dt * 14);
+  const a = u.anim || (u.anim = { lean: 0, roll: 0, look: 0 }); a.lean += (lean - a.lean) * e; a.roll += (roll - a.roll) * e; a.look += (look - a.look) * Math.min(1, dt * 4);
+  u.obj.rotation.order = 'YXZ'; u.obj.rotation.x = a.lean; u.obj.rotation.z = a.roll; u.obj.rotation.y += a.look;   // the whole seed leans; heading is already set
+  b.scale.y += ((u.type === 'pod' ? 1.25 : 1.1) * sy - b.scale.y) * e; b.scale.x += (sxz - b.scale.x) * e; b.scale.z += (sxz - b.scale.z) * e;
+  b.position.z += (fwd - b.position.z) * e;
+  if (ud.leaf) ud.leaf.rotation.z = ud.base.leafZ + (sp > 0.3 ? Math.sin(t * 14) * 0.35 : Math.sin(t * 1.6) * 0.12);
 }
 
 
@@ -236,7 +261,7 @@ export function createRTS(api) {
   function foeNear(p, r) { const n = api.nearestFoe(p, r); return n ? n.f : null; }
   function strike(u, f) {
     if (u.cd > 0) return; u.cd = u.T.cd; const roll = Math.random(), dmg = u.T.dmg * (0.85 + roll * 0.3);
-    if (u.type === 'pod') shoot(u.pos, f.obj.position, '#b9e07a', () => { if (!f.dead) { api.hitFoe(f, dmg, u, { roll }); if (f.hp <= 0) kill(f); } });
+    u.atkT = 0.35; if (u.type === 'pod') shoot(u.pos, f.obj.position, '#b9e07a', () => { if (!f.dead) { api.hitFoe(f, dmg, u, { roll }); if (f.hp <= 0) kill(f); } });
     else { api.hitFoe(f, dmg, u, { roll }); u.obj.userData.body.position.y = 0.42; if (f.hp <= 0) kill(f); }
   }
   function kill(f) { api.killFoe(f, f.hitBy ? [...f.hitBy].filter((m) => !m.isUnit) : []); if (C) { C.stock.dew += 2; } }
@@ -314,7 +339,7 @@ export function createRTS(api) {
     // seeds
     for (const u of [...C.seeds]) { seedTick(u, dt); const y = api.height(u.pos.x, u.pos.z); u.obj.position.set(u.pos.x, y + Math.abs(Math.sin(u.t * (Math.hypot(u.vel.x, u.vel.z) > 0.3 ? 10 : 3))) * 0.06, u.pos.z); u.obj.rotation.y = u.heading;
       const bd = u.obj.userData.body; bd.position.y += (0.3 - bd.position.y) * Math.min(1, dt * 10); u.flash = Math.max(0, u.flash - dt); bd.material.emissive && bd.material.emissive.set(u.flash > 0 ? '#ff6a6a' : '#000000');
-      u.obj.userData.ring.material.color.set(u.loadN ? RES[u.load].col : '#7fd3ff'); }
+      u.obj.userData.ring.material.color.set(u.loadN ? RES[u.load].col : '#7fd3ff'); animateSeed(u, dt); }
     // shots
     for (let i = C.shots.length - 1; i >= 0; i--) { const s = C.shots[i]; s.t += dt; const k = Math.min(1, s.t / s.life); s.m.position.set(s.x0 + (s.tx - s.x0) * k, s.y0 + (s.ty - s.y0) * k + Math.sin(k * Math.PI) * 0.8, s.z0 + (s.tz - s.z0) * k);
       if (k >= 1) { api.scene().remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); C.shots.splice(i, 1); try { s.onHit(); } catch (e) {} } }
