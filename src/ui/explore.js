@@ -254,7 +254,7 @@ const CSS2 = `
 @media (max-width:600px){#exp .exp-feed span{font-size:11.5px}#exp .exp-pack{padding:6px 9px}}
 `;
 
-export function createExplore({ game, garden, notify = () => {}, onStart = () => {}, onEnd = () => {} }) {
+export function createExplore({ game, garden, notify = () => {}, onStart = () => {}, onEnd = () => {}, labOnly = () => false, leaveLab = () => {} }) {
   const st0 = document.createElement('style'); st0.textContent = CSS + CSS2 + CSS3; document.head.appendChild(st0);
   const ui = document.createElement('div'); ui.id = 'exp';
   ui.innerHTML = `<canvas class="exp-gl"></canvas>
@@ -337,6 +337,9 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     active = true; document.body.classList.add('exp-on'); ui.classList.remove('play'); mapEl.style.display = 'block'; endEl.classList.remove('on'); npcEl.classList.remove('on'); canvas.style.display = 'none';
     crew = [leadSp, ...garden.list.filter((x) => x !== leadSp && x.ready && !canGo(x))].slice(0, 3);
     if (startRegion && REGIONS[startRegion]) region = startRegion;
+    const lab = labOnly(); if (lab) region = 'battlelab';   // the Battle Lab is its own level: only its pin, no island to go back to
+    ui.classList.toggle('lab-only', lab); stage.querySelectorAll('.exp-pin').forEach((b) => { b.style.display = lab && b.dataset.r !== 'battlelab' ? 'none' : ''; });
+    $('.exp-map h2').textContent = lab ? '🧪 Battle Lab' : 'The Lowlands';
     selectRegion(region); onStart(); return true;
   }
   function selectRegion(k) {
@@ -345,18 +348,18 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const lv = Math.max(...crew.map((x) => game.statsOf(x).level));
     const chips = garden.list.filter((x) => x.ready).map((x) => { const on = crew.includes(x), bad = canGo(x), P = persLabel(game.statsOf(x));
       return `<button class="exp-chip${on ? ' on' : ''}" data-k="${esc(x.key)}" ${bad && !on ? 'disabled title="' + esc(bad) + '"' : ''}>${on ? '✓ ' : ''}${esc(x.name)} <small>${P.emoji}${x === leadSp ? ' · leader' : ''}</small></button>`; }).join('');
-    $('.exp-map .sub').textContent = crew.length > 1 ? `${crew.map((x) => x.name).join(', ')} are going together.` : `${leadSp.name} is ready to leave the cloud island. Where to?`;
+    $('.exp-map .sub').textContent = crew.length > 1 ? `${crew.map((x) => x.name).join(', ')} are going together.` : (labOnly() ? `${leadSp.name} leads the squad. Dev level.` : `${leadSp.name} is ready to leave the cloud island. Where to?`);
     info.innerHTML = `<h3>${r.icon} ${esc(r.name)} <span class="exp-stars">${'★'.repeat(r.danger)}${'☆'.repeat(4 - r.danger)}</span></h3><p>${esc(r.blurb)}</p>
       ${r.rts ? `<p class="lore">🖤 ${LORE.rots}</p><details class="lore-more"><summary>📜 The story of Elodoria</summary>${LORE.story.map((t) => `<p>${t}</p>`).join('')}</details>` : ""}<p>Foes: ${[...new Set(r.foes)].map((f) => FOES[f].name).join(', ')} · ${r.npc.icon} ${esc(r.npc.name)} lives here · suggested level ${r.lv}+</p>
       <div class="exp-chips">${chips}</div>
       ${why ? `<p class="exp-warn">${esc(why)}</p>` : lv < r.lv ? `<p class="exp-warn">Your team is level ${lv}. This will be tough!</p>` : ''}
-      <div class="row"><button class="exp-btn" data-a="close">Stay home</button><button class="exp-btn go" data-a="go" ${why ? 'disabled' : ''}>🍃 Glide down${crew.length > 1 ? ' together' : ''}</button></div>
+      <div class="row">${labOnly() ? '<button class="exp-btn" data-a="leave">🏝️ Island levels</button>' : '<button class="exp-btn" data-a="close">Stay home</button>'}<button class="exp-btn go" data-a="go" ${why ? 'disabled' : ''}>🍃 Glide down${crew.length > 1 ? ' together' : ''}</button></div>
       <div class="row"><button class="exp-btn auto" data-a="auto" ${why ? 'disabled' : ''}>🌿 Let ${crew.length > 1 ? 'them' : esc(crew[0] ? crew[0].name : 'it')} explore on ${crew.length > 1 ? 'their' : 'its'} own</button></div>`;
   }
   stage.addEventListener('click', (e) => { const b = e.target.closest('.exp-pin'); if (b) selectRegion(b.dataset.r); });
   info.addEventListener('click', (e) => { const b = e.target.closest('[data-a],[data-k]'); if (!b || b.disabled) return;
     if (b.dataset.k) { const x = garden.list.find((y) => y.key === b.dataset.k); if (!x) return; if (crew.includes(x)) { if (crew.length > 1) { crew = crew.filter((y) => y !== x); if (x === leadSp) leadSp = crew[0]; } } else if (crew.length < 3) crew.push(x); else notify('Up to 3 Sprouts can go together.'); selectRegion(region); return; }
-    if (b.dataset.a === 'close') close(); else if (b.dataset.a === 'go') { ac(); start(region); } else if (b.dataset.a === 'auto') { ac(); start(region, true); } });
+    if (b.dataset.a === 'leave') leaveLab(); else if (b.dataset.a === 'close') close(); else if (b.dataset.a === 'go') { ac(); start(region); } else if (b.dataset.a === 'auto') { ac(); start(region, true); } });
   function close() { stopLoop(); active = false; document.body.classList.remove('exp-on'); ui.classList.remove('play'); npcEl.classList.remove('on'); bubsEl.innerHTML = ''; disposeScene(); releaseRenderer(); onEnd(); }
   // the Lowlands get their own full-screen WebGL context: give it back when the trip ends, so only the island's stays in memory
   function releaseRenderer() { if (!renderer) return; removeEventListener('resize', size); try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) {} renderer = null;
@@ -1334,7 +1337,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     }
     try { E.report = runReport(!!ok, home); S().lastRun = E.report; } catch (er) { console.error('run report', er); }
     rts.finish(); squads.finish(); game.save(); game.render(true);
-    endEl.innerHTML = html + `<div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button class="exp-btn go" type="button" data-a="home">Back to the island</button></div>`; endEl.classList.add('on');
+    endEl.innerHTML = html + `<div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button class="exp-btn go" type="button" data-a="home">${labOnly() ? 'Back to the lab' : 'Back to the island'}</button></div>`; endEl.classList.add('on');
   }
   /** the trip summary shown on the home base (and kept as lastRun) */
   function runReport(ok, home) {
@@ -1353,7 +1356,8 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   }
   endEl.addEventListener('click', (e) => { const b = e.target.closest('[data-a="home"]'); if (!b) return; endEl.classList.remove('on'); const rep = E && E.report;
     for (const sp of crew) try { if (sp.creature) { sp.creature.root.visible = true; sp.creature.setBehavior('cheer'); setTimeout(() => { try { sp.creature.setBehavior(garden.behavior || 'auto'); } catch (er) {} }, 2500); } } catch (er) {}
-    close(); if (rep) setTimeout(() => showRunReport(rep), 350); });
+    const lead0 = leadSp; close(); if (labOnly()) open(lead0, 'battlelab');   // the lab has no island: straight back to its map
+    if (rep) setTimeout(() => showRunReport(rep), 350); });
 
   return { open, close, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
     _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, memory: () => (active && renderer ? { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, region: E ? region : null } : null), _nav: () => HL, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };

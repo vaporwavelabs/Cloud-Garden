@@ -135,7 +135,7 @@
       sw.onclick = function () { whoOpen = !whoOpen; renderWho(); };
       line.appendChild(document.createTextNode(' · ')); line.appendChild(sw); box.appendChild(line);
     }
-    var unl = P.unlocked(), cur = pickDone ? B.level : P.level();
+    var unl = P.unlocked(), cur = B.lab ? 0 : pickDone ? B.level : P.level();   // in the Battle Lab no island level is selected
     var lv = el('div', 'who-levels' + (pickDone ? '' : ' picking'));
     if (!pickDone) { lv.appendChild(el('div', 'who-pick-t', 'Choose your island')); if (!L.failed && note !== 'offline') setMsg('Pick an island to start'); }
     else lv.appendChild(el('span', 'who-sub', 'Island'));
@@ -147,13 +147,13 @@
       b.setAttribute('aria-pressed', n === cur ? 'true' : 'false');
       if (locked) { b.disabled = true; b.title = 'Unlocks when a Sprout reaches level ' + n; }
       else if (!pickDone) b.onclick = function () { chooseLevel(n); };
-      else if (n !== cur) b.onclick = function () { setMsg('Going to the Level ' + n + ' island…'); P.setLevel(n); };
+      else if (n !== cur) b.onclick = function () { setMsg('Going to the Level ' + n + ' island…'); if (B.lab) { lsSet('sg.level', String(n)); var u = new URL(location.href); u.searchParams.delete('lab'); u.searchParams.set('level', String(n)); location.href = u.href; } else P.setLevel(n); };
       lv.appendChild(b);
     })(n);
     // Battle Lab (dev level) next to the islands: starts the game straight in the lab, with the light island behind it
     (function () {
       var b = el('button', 'who-chip lvl lab'); b.type = 'button';
-      if (!pickDone) { b.appendChild(el('span', 'lv-i', '🧪')); b.appendChild(el('span', 'lv-n', 'Battle Lab')); b.appendChild(el('span', 'lv-s', 'Dev level · squads')); b.onclick = function () { B.lab = true; chooseLevel(P.level()); setMsg('Loading the Battle Lab…'); }; }
+      if (!pickDone) { b.appendChild(el('span', 'lv-i', '🧪')); b.appendChild(el('span', 'lv-n', 'Battle Lab')); b.appendChild(el('span', 'lv-s', 'Dev level · squads')); b.onclick = function () { B.lab = true; chooseLevel(P.level()); setMsg('Loading the Battle Lab…'); }; if (B.lab) b.classList.add('on'); }
       else { b.textContent = '🧪 Battle Lab'; if (B.lab) { b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); } else b.onclick = function () { setMsg('Going to the Battle Lab…'); var u = new URL(location.href); u.searchParams.set('lab', '1'); location.href = u.href; }; }
       lv.appendChild(b);
     })();

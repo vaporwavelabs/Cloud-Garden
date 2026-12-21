@@ -140,9 +140,9 @@ if (SKIP_INTRO && launcher.remove) launcher.remove();
 const hud = document.getElementById('hud');
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);   // the island and Sprout models are meshopt-compressed (tools/optimize-models.mjs)
-let creature = null;
+let creature = null, root0 = null;
 loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_island.gltf', async (gltf) => {
-  const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
+  const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true); root0 = root; if (LAB) root.visible = false;   // the lab never shows the island
   if (L2) { try { await L2_READY; } catch (e) { console.warn('level 2 zones failed', e); } }
   islandObj = root.getObjectByName('Island');   // identity in the glTF scene; physics moves this node, not root
   cloudTextures(root, params.get('clouds') || 'shared');   // Thalrex picked one shared texture set for all clouds (2026-12-20, ~43 MB less); ?clouds=full keeps each cloud's own
@@ -175,8 +175,9 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   assets.define('island', { label: (LEVEL_NAMES[LEVEL] || 'Island') + ' island', roots: () => [scene] });
   assets.define('lowlands', { label: 'Lowlands', info: () => (explore && explore.memory ? explore.memory() : null) });
   window.__assets = assets;
-  explore = createExplore({ game, garden, notify, onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); assets.unload('island'); },
-    onEnd: () => { last = performance.now(); assets.load('island'); } });
+  explore = createExplore({ game, garden, notify, labOnly: () => LAB, leaveLab: () => leaveLab(),
+    onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); assets.unload('island'); },
+    onEnd: () => { last = performance.now(); if (!LAB) assets.load('island'); } });
   window.__explore = explore;
   profile = createProfile({ game, garden, onExplore: (sp) => { if (explore) explore.open(sp); }, onView: (sp) => { if (sproutView) sproutView.pick(sp.id); } }); window.__profile = profile;
   // Player & saves: progress is saved on this device every few seconds (and to the viewer's own storage in the preview);
@@ -240,19 +241,23 @@ function showGrowCard(n, sp) {
   document.body.appendChild(d);
 }
 let assets = null;
+// the Battle Lab is its own level (start screen tile or ?lab=1): no island level is selected and the island is never shown
+const LAB = !!(window.__boot && window.__boot.lab);
+function leaveLab() { const u = new URL(location.href); u.searchParams.delete('lab'); u.searchParams.delete('level'); location.href = u.href; }   // back to the start screen to choose an island
+function goToLab() { const u = new URL(location.href); u.searchParams.set('lab', '1'); u.searchParams.delete('level'); location.href = u.href; }
 function renderAssetInfo() { const e = document.getElementById('assetInfo'); if (e && assets) e.textContent = '📦 In memory now: ' + assets.summary(); }
 /** the Battle Lab (dev level) straight from the menu: the island is unloaded while it runs */
 function openBattleLab() {
   const go = (n) => { const sp = garden && garden.list.find((x) => x.ready); if (sp && explore) { setMenu(false); explore.open(sp, 'battlelab'); return; }
     if (garden && garden.list.length && n > 0) { setTimeout(() => go(n - 1), 500); return; }
-    notify('The Battle Lab needs a grown Sprout.', 'Plant one on the island first. It will lead the soldiers.'); };
+    notify('The Battle Lab needs a grown Sprout.', 'Pick an island level and plant one first. It will lead the soldiers.'); if (LAB && root0) root0.visible = true; };
   go(40);
 }
 function renderLevelSeg() {
   const seg = document.getElementById('levelSeg'); if (!seg) return; const unl = envUnlocked(); seg.textContent = '';
   for (let n = 1; n <= 3; n++) { const b = document.createElement('button'); b.type = 'button'; b.textContent = (n > unl ? '🔒 ' : '') + 'Level ' + n; b.title = n > unl ? `Unlocks when a Sprout reaches level ${n}` : LEVEL_NAMES[n];
-    b.classList.toggle('on', n === LEVEL); b.disabled = n > unl; if (n !== LEVEL && n <= unl) b.onclick = () => goToLevel(n); seg.appendChild(b); }
-  { const b = document.createElement('button'); b.type = 'button'; b.textContent = '🧪 Battle Lab'; b.title = 'Dev level: squads, recon and the Blue House'; b.onclick = openBattleLab; seg.appendChild(b); }
+    b.classList.toggle('on', !LAB && n === LEVEL); b.disabled = n > unl; if ((LAB || n !== LEVEL) && n <= unl) b.onclick = () => (LAB ? leaveLab() : goToLevel(n)); seg.appendChild(b); }
+  { const b = document.createElement('button'); b.type = 'button'; b.textContent = '🧪 Battle Lab'; b.title = 'Dev level: squads, recon and the Blue House'; b.classList.toggle('on', LAB); if (!LAB) b.onclick = goToLab; seg.appendChild(b); }
   renderAssetInfo();
   const h = document.getElementById('levelHint'); if (h) h.textContent = unl < 3 ? `Level ${unl + 1} unlocks when a Sprout reaches level ${unl + 1}.` : LEVEL_NAMES[LEVEL];
 }
