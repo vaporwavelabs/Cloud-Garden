@@ -66,7 +66,9 @@ const CSS = `
 #exp .sq-col .hb-rt{justify-content:center;white-space:nowrap}
 #exp .sq-hd{font:inherit;font-size:8.5px;font-weight:900;letter-spacing:.06em;color:#fff;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.22);border-radius:7px;padding:3px 6px;cursor:pointer;opacity:1}
 #exp .sq-hd.on{background:linear-gradient(135deg,#84cc16,#0ea5e9)}
-#exp .sq-col .sq-grid{grid-template-columns:repeat(3,25px);min-height:27px;align-content:start}
+#exp .sq-col .sq-grid{display:flex;flex-wrap:wrap;gap:2px;width:max-content;max-width:106px;min-height:0;align-content:flex-start;justify-content:center}
+#exp .sq-col.few .sq-grid{max-width:52px}#exp .sq-col.nil .sq-grid{display:none}
+#exp .sq-cols{align-items:flex-start}
 #exp .sq-col .sq-grid em{grid-column:1/-1;font-style:normal;font-size:9px;opacity:.5;text-align:center;line-height:27px}
 #exp .hb-roster .sq-chip{width:25px;height:27px}
 #exp .hb-roster .sq-chip.o-attack{border-color:#f59e0b}#exp .hb-roster .sq-chip.o-hold{border-color:#a78bfa}#exp .hb-roster .sq-chip.o-recon{border-color:#38bdf8}#exp .hb-roster .sq-chip.o-heal{border-color:#4ade80}
@@ -234,7 +236,7 @@ export function createSquads(api) {
     const L = api.lead(), sq = squadOf(L); if (!sq) return;
     const picked = pickedUnits().filter((u) => u.sq === sq).length;
     const out = sq.units.filter(ON_MISSION), home = sq.units.filter((u) => !ON_MISSION(u)), po = pickedUnits().filter((u) => u.sq === sq), ord = po.length && po.every((u) => u.order === po[0].order) ? po[0].order : '';
-    const html = `<div class="sq-cols"><div class="sq-col"><button type="button" class="hb-rt sq-hd${Q.selName === 'mission' ? ' on' : ''}" data-g="mission" title="Pick everyone on a mission">ON MISSION ${out.length}</button><div class="sq-grid">${out.map(chipHtml).join('') || '<em>none</em>'}</div></div><div class="sq-col"><button type="button" class="hb-rt sq-hd${Q.selName === 'standby' ? ' on' : ''}" data-g="standby" title="Pick everyone standing by">STAND BY ${home.length}</button><div class="sq-grid">${home.map(chipHtml).join('') || '<em>none</em>'}</div></div></div>
+    const html = `<div class="sq-cols"><div class="sq-col${out.length ? (out.length <= 4 && home.length > 4 ? ' few' : '') : ' nil'}"><button type="button" class="hb-rt sq-hd${Q.selName === 'mission' ? ' on' : ''}" data-g="mission" title="Pick everyone on a mission">ON MISSION ${out.length}</button><div class="sq-grid">${out.map(chipHtml).join('') || '<em>none</em>'}</div></div><div class="sq-col${home.length ? (home.length <= 4 && out.length > 4 ? ' few' : '') : ' nil'}"><button type="button" class="hb-rt sq-hd${Q.selName === 'standby' ? ' on' : ''}" data-g="standby" title="Pick everyone standing by">STAND BY ${home.length}</button><div class="sq-grid">${home.map(chipHtml).join('') || '<em>none</em>'}</div></div></div>
       <div class="sq-row sq-orders">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord${ord === k ? ' on' : ''}" data-o="${k}" title="${SQ_ORDERS[k].name}"><b>${SQ_ORDERS[k].icon}</b><small>${SQ_ORDERS[k].name}</small></button>`).join('')}<button type="button" class="sq-grp sq-more${bar.classList.contains('more') ? ' on' : ''}" data-m="1" title="Groups"><b>✔${picked}</b><small>Group</small></button></div>
       <div class="sq-row sq-groups"><button type="button" class="sq-grp${Q.selName === 'all' ? ' on' : ''}" data-g="all">All ${sq.units.length}</button><button type="button" class="sq-grp${Q.selName === 'sprig' ? ' on' : ''}" data-g="sprig">🌿</button><button type="button" class="sq-grp${Q.selName === 'pod' ? ' on' : ''}" data-g="pod">🫛</button>
         ${['A', 'B'].map((g) => `<button type="button" class="sq-grp${Q.groups[g] ? ' set' : ''}${Q.selName === g ? ' on' : ''}" data-g="${g}" title="Tap to pick, hold to save">${g}${Q.groups[g] ? '·' + Q.groups[g].length : '+'}</button>`).join('')}
@@ -252,7 +254,7 @@ export function createSquads(api) {
     g.fillStyle = '#7fb04a'; g.fillRect(0, 0, W, H); if (WD) { g.imageSmoothingEnabled = true; g.save(); g.translate(0, H); g.scale(1, -1); g.drawImage(Q.landImg, 0, 0, W, H); g.restore(); g.strokeStyle = '#8a5f38'; g.lineWidth = 4; for (const [bx0, bz0, bx1, bz1] of WD.bridges) { const [ax, ay] = P(bx0, bz0), [cx, cy] = P(bx1, bz1); g.beginPath(); g.moveTo(ax, ay); g.lineTo(cx, cy); g.stroke(); } }
     g.strokeStyle = '#e0c890'; g.lineWidth = WD ? 3 : 7; g.beginPath(); for (let z = WD ? 4 : v.z0; z >= (WD ? -LEN0() : v.z0 - v.h); z -= 2) { const [x, y] = P(api.pathX(z), z); z === (WD ? 4 : v.z0) ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
     // fog
-    g.fillStyle = WD ? 'rgba(29,22,38,.74)' : '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - (WD ? j + 1 : j) * CELL); g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
+    g.fillStyle = WD ? 'rgba(29,22,38,.58)' : '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - (WD ? j + 1 : j) * CELL); g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
     const dot = (x, z, r, c, ring) => { const [px, py] = P(x, z); g.beginPath(); g.arc(px, py, r, 0, 6.28); g.fillStyle = c; g.fill(); if (ring) { g.lineWidth = 2; g.strokeStyle = ring; g.stroke(); } };
     const lift = api.LIFT; dot(lift.x, lift.z, 6, '#ffffff', '#7fd3ff');
     for (const c of Q.caches) if (c.seen && !c.taken) { const [px, py] = P(c.x, c.z); g.font = '18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CACHES[c.kind].icon, px, py); }
