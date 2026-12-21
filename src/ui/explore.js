@@ -355,6 +355,114 @@ const CSS4 = `
 #exp .hb-mini{font-size:10.5px;font-weight:900;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #exp .hb-map{flex:0 0 62px;align-self:stretch}
 #exp .hb-roster{flex:0 0 auto;justify-content:flex-start}
+
+/* Compact HUD (Thalrex, 2026-12-21: "minimize the top and bottom menu as much as possible", "add min hud mode"). Like mobile RTS screens: thin strips on the edges, commands on one line, details fold away. */
+#exp.sq-on .exp-hud{--hbo:0px}
+#exp .hb-top{padding:4px 5px;gap:5px;min-height:0;border-radius:13px;background:rgba(24,22,38,.74);align-items:center}
+#exp .hb-lead{flex:0 0 84px;min-width:0;gap:1px;justify-content:center;padding:0}
+#exp .hb-nm{font-size:11.5px}
+#exp .hb-st{gap:3px}#exp .hb-st b{font-size:8px;width:14px}#exp .hb-st .exp-bar{height:6px}
+#exp .hb-mini{display:none}
+#exp .hb-map{flex:0 0 36px;height:46px;align-self:center;border-radius:8px}
+#exp .hb-roster{flex:1 1 0;min-width:0;border-left:0;padding-left:0}
+#exp .hb-sub{top:calc(var(--hbh,60px) + 10px + env(safe-area-inset-top));gap:4px;justify-content:flex-end}
+#exp .hb-sub .exp-dir{flex:0 1 auto;margin-right:auto;max-width:calc(100% - 276px);font-size:10.5px;padding:4px 8px}
+#exp:not(.sq-on) .hb-sub .exp-dir,#exp.hud-min .hb-sub .exp-dir{max-width:calc(100% - 70px)}
+#exp .hb-hud,#exp .hb-more{pointer-events:auto;flex:0 0 auto;width:28px;height:28px;border-radius:50%;border:0;padding:0;font:inherit;font-size:14px;font-weight:900;line-height:28px;background:rgba(24,22,38,.6);color:#fff;cursor:pointer}
+#exp .hb-hud.on{background:#0ea5e9}
+#exp .hb-menu{display:none;position:absolute;right:0;top:34px;flex-direction:column;gap:5px;padding:6px;border-radius:12px;background:#221f33;border:1.5px solid rgba(255,255,255,.25);box-shadow:0 6px 16px rgba(0,0,0,.4);z-index:7;pointer-events:auto}
+#exp .hb-sub.open .hb-menu{display:flex}
+#exp .hb-menu button{position:static!important;width:auto!important;height:30px!important;border-radius:999px!important;padding:0 12px!important;font-size:12px!important;background:rgba(255,255,255,.12)!important;color:#fff!important;white-space:nowrap;pointer-events:auto}
+#exp .exp-cams{top:calc(var(--hbh,60px) + 46px + env(safe-area-inset-top));z-index:8}
+#exp .exp-toast{top:calc(var(--hbh,60px) + 54px + env(safe-area-inset-top))}
+#exp .hb-panel{padding:5px 6px;gap:4px;border-radius:16px;background:rgba(24,22,38,.74)}
+#exp .hb-panel .hb-low{padding-bottom:4px;gap:8px}
+#exp .hb-who{flex-direction:row;align-items:baseline;gap:7px;flex-wrap:wrap}
+#exp .hb-wn{font-size:15px}#exp .hb-wl{font-size:11px}#exp .hb-mini2{font-size:10.5px;font-weight:900;opacity:.9}
+#exp .hb-panel .hb-bag{grid-template-columns:repeat(6,23px);gap:2px}
+#exp .hb-panel .hb-bag i{width:23px;height:23px;line-height:23px;font-size:13px}
+#exp .hb-panel .hb-bar{height:48px;gap:5px}
+#exp .hb-face{flex:0 0 46px;height:46px;font-size:26px;border-width:2px}
+#exp .hb-face em{width:17px;height:17px;font-size:9px;line-height:15px;right:-3px;bottom:-2px}
+#exp .hb-panel .exp-pow,#exp .hb-panel .exp-combo,#exp .hb-panel .hb-tacb{width:44px;height:44px}
+#exp .hb-panel .exp-atk{width:46px;height:46px;font-size:20px}
+#exp .hb-panel .exp-pow small,#exp .hb-panel .exp-atk small,#exp .hb-tacb small{font-size:6.5px}
+#exp .hb-panel .exp-mem{flex:0 1 40px;padding:2px;border-radius:9px;border-width:1.5px}
+#exp .hb-panel .exp-mem .pf{font-size:19px;line-height:24px;height:24px}
+#exp .hb-panel .exp-mem .pn{font-size:8px;margin-top:0}
+#exp .hb-panel .exp-mem .exp-bar{height:3px;margin-top:1px}
+#exp .hb-panel .hb-r .exp-tac{bottom:56px}
+#exp .hb-panel>.hb-m{position:absolute;right:48px;bottom:calc(100% + 6px);display:flex;flex:0 0 auto;margin:0}
+#exp .hb-panel>.hb-m>button{flex:0 0 auto;font-size:11px!important;padding:6px 10px!important;border-radius:999px!important;border-width:1.5px!important;white-space:nowrap;box-shadow:0 4px 10px rgba(10,8,20,.35)!important}
+#exp .hb-min{left:auto;right:8px;top:-22px;width:34px}
+#exp .hb-sum{left:0;gap:3px;bottom:calc(100% + 6px);max-width:calc(100% - 46px)}
+#exp .hb-panel:has(.hb-m .on) .hb-sum{max-width:calc(100% - 150px)}
+#exp .hb-card{width:36px;height:40px;border-radius:9px;border-width:1.5px;padding:1px}
+#exp .hb-card small{display:none}#exp .hb-card b{font-size:20px}#exp .hb-card img{width:31px;height:30px}#exp .hb-card u{font-size:14px}
+#exp .hb-stab{gap:2px}#exp .hb-stab button{height:19px;font-size:8.5px;padding:0 5px;border-radius:7px}
+#exp .hb-panel>.hb-m .exp-auto{max-width:34px;overflow:hidden;padding:6px 9px!important;text-overflow:clip}
+#exp .hb-panel:not(.min)>.hb-m .exp-auto,#exp .hb-panel>.hb-m .exp-auto.on{max-width:none}
+#exp .exp-feed{bottom:calc(var(--hbb,70px) + 54px + env(safe-area-inset-bottom))}
+#exp .exp-stick{top:calc(var(--hbh,60px) + 44px + env(safe-area-inset-top));bottom:calc(var(--hbb,70px) + 50px + env(safe-area-inset-bottom))!important}
+#exp .hb-pov,#exp .hb-free{bottom:calc(100% + 6px)}
+@media (max-width:350px){#exp .hb-sub .exp-dir{display:none}#exp .hb-lead{flex-basis:66px}#exp .hb-panel .hb-bag{grid-template-columns:repeat(4,23px)}}
+/* Min HUD: only health, the map, the avatar and the attack buttons stay */
+#exp.hud-min .hb-roster,#exp.hud-min .hb-sum,#exp.hud-min .exp-team,#exp.hud-min .hb-low,#exp.hud-min .hb-min,#exp.hud-min .hb-tacb,#exp.hud-min .hb-nm,#exp.hud-min .hb-st:nth-child(4),#exp.hud-min .hb-panel>.hb-m .exp-auto:not(.on){display:none!important}
+#exp.hud-min .hb-top{right:auto;width:auto;background:rgba(24,22,38,.45);border-color:transparent;box-shadow:none;padding:3px 5px}
+#exp.hud-min .hb-lead{flex:0 0 96px}
+#exp.hud-min .hb-map{flex:0 0 30px;height:34px}
+#exp.hud-min .hb-sub{top:calc(8px + env(safe-area-inset-top));left:auto}
+#exp.hud-min .hb-sub .exp-dir{display:none}
+#exp.hud-min .hb-panel{background:none;border-color:transparent;box-shadow:none;pointer-events:none}
+#exp.hud-min .hb-panel .hb-bar{justify-content:space-between;pointer-events:none}
+#exp.hud-min .hb-panel .hb-bar>*{pointer-events:auto}
+#exp.hud-min .hb-panel>.hb-m{right:0;pointer-events:auto}
+#exp.hud-min .exp-stick{bottom:calc(var(--hbb,70px) + 8px + env(safe-area-inset-bottom))!important}
+#exp.hud-min .exp-feed{bottom:calc(var(--hbb,70px) + 12px + env(safe-area-inset-bottom))}
+
+/* Layout from Thalrex's own picture (2026-12-21: "Use the exact image I gave earlier"): top box with name + HP/SP/XP, map, ON MISSION | STAND BY and the order icons hanging below; a fold tab on the left edge; Sprout cards bottom left, bag bottom right; three pills along the bottom (powers, portrait + name, summon + talent). Kept as small as it goes. */
+#exp .hb-top{align-items:stretch;padding:5px 6px;gap:6px}
+#exp .hb-lead{flex:0 0 88px;justify-content:space-between;padding:1px 0}
+#exp .hb-map{flex:0 0 46px;height:auto;align-self:stretch}
+#exp .hb-map{position:relative}#exp .hb-map .sq-map{position:absolute!important;inset:0;width:100%!important;height:100%!important}
+#exp .hb-roster{flex:1 1 0;min-width:0;border-left:1.5px solid var(--hbl);padding-left:6px}
+#exp .hb-sub{justify-content:flex-start;right:auto;max-width:calc(100% - 228px)}
+#exp:not(.sq-on) .hb-sub,#exp.hud-min .hb-sub{max-width:none}
+#exp .hb-sub .exp-dir{margin-right:0;max-width:none;flex:0 1 auto;min-width:0}
+#exp .hb-menu{right:auto;left:0}
+#exp .hb-panel{padding:0;background:none;border-color:transparent;box-shadow:none;pointer-events:none;display:flex;flex-direction:column;gap:5px}
+#exp .hb-panel .hb-low{border:0;padding:0;align-items:flex-end;justify-content:space-between;gap:8px;pointer-events:none}
+#exp .hb-panel .hb-low .exp-team{flex:0 1 auto;justify-content:flex-start;gap:5px;pointer-events:auto}
+#exp .hb-panel .hb-low .exp-mem{flex:0 0 46px;padding:2px;border-radius:10px;border:2px solid #f3e3b0;background:linear-gradient(180deg,#3a2f52,#1d1830);box-shadow:0 4px 10px rgba(10,8,20,.4)}
+#exp .hb-panel .hb-low .exp-mem.lead{border-color:#f59e0b;background:linear-gradient(180deg,rgba(120,60,20,.95),rgba(40,24,30,.95))}
+#exp .hb-panel .hb-low .exp-mem .pf{height:34px;line-height:34px;font-size:22px}
+#exp .hb-panel .hb-low .exp-mem .pn{font-size:8.5px}
+#exp .hb-panel .exp-pack{pointer-events:auto;padding:5px;border-radius:12px;background:rgba(24,22,38,.74);border:1.5px solid var(--hbl)}
+#exp .hb-panel .hb-bag{grid-template-columns:repeat(4,22px);gap:2px}
+#exp .hb-panel .hb-bag i{width:22px;height:22px;line-height:22px;font-size:12px}
+#exp .hb-mini2{font-size:9.5px;font-weight:900;opacity:.9;color:#fff;text-align:center;margin-top:3px;white-space:nowrap}
+#exp .hb-panel .hb-bar{height:auto;justify-content:space-between;align-items:stretch;gap:5px;pointer-events:none}
+#exp .hb-panel .hb-l,#exp .hb-panel .hb-r,#exp .hb-c{display:flex;align-items:center;gap:4px;padding:3px 5px;border-radius:16px;background:rgba(24,22,38,.74);border:1.5px solid var(--hbl);pointer-events:auto;box-shadow:0 4px 12px rgba(10,8,20,.3)}
+#exp .hb-c{flex:0 1 auto;min-width:0;padding-right:9px;color:#fff}
+#exp .hb-face{flex:0 0 42px;height:42px}
+#exp .hb-who{flex-direction:column;align-items:flex-start;gap:0;flex-wrap:nowrap;min-width:0}
+#exp .hb-wn{font-size:13px;max-width:74px}#exp .hb-wl{font-size:10px}
+#exp .hb-sb{width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:radial-gradient(circle at 35% 30%,#bbf7d0,#3f9b3a);font:inherit;cursor:pointer;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+#exp .hb-sb span{font-size:18px;line-height:1}#exp .hb-sb small{font-size:6.5px;font-weight:900}
+#exp .hb-sb.on{box-shadow:0 0 0 3px rgba(134,239,172,.6)}
+#exp .hb-sum{display:none;left:0;bottom:calc(100% + 6px)}
+#exp.sum-on .hb-sum{display:flex}
+#exp .hb-sum,#exp .hb-pov,#exp .hb-free,#exp .hb-panel>.hb-m{pointer-events:auto}
+#exp .hb-card{width:46px;height:54px}#exp .hb-card small{display:block;font-size:6.5px}#exp .hb-card img{width:38px;height:30px}
+#exp .hb-panel>.hb-m{right:0}
+#exp .hb-min{position:fixed;left:0;right:auto;top:50%;margin-top:-26px;width:20px;height:52px;border-radius:0 12px 12px 0;border:1.5px solid var(--hbl);border-left:0;background:rgba(24,22,38,.74);writing-mode:horizontal-tb;transform:none!important;line-height:50px;font-size:14px;padding:0;text-align:center;pointer-events:auto}
+#exp .hb-panel.min .hb-low{display:none}
+@media (min-width:700px){#exp .hb-min{position:absolute;left:-26px;top:auto;bottom:0;margin:0}}
+@media (max-width:350px){#exp .hb-lead{flex-basis:70px}#exp .hb-map{flex-basis:36px}#exp .hb-who{display:none}#exp .hb-c{padding-right:5px}#exp .hb-panel .exp-pow,#exp .hb-panel .exp-combo,#exp .hb-panel .hb-tacb,#exp .hb-sb{width:40px;height:40px}#exp .hb-panel .exp-atk{width:42px;height:42px}#exp .hb-panel .hb-low .exp-mem{flex-basis:40px}}
+/* Min HUD: only health, the map, the portrait and the action buttons stay */
+#exp.hud-min .hb-who,#exp.hud-min .hb-sb{display:none!important}
+#exp.hud-min .hb-sub{left:auto;right:calc(8px + env(safe-area-inset-right))}#exp.hud-min .hb-menu{left:auto;right:0}
+#exp.hud-min .hb-panel .hb-l,#exp.hud-min .hb-panel .hb-r,#exp.hud-min .hb-c{background:none;border-color:transparent;box-shadow:none;padding:0}
 `;
 const CSS2 = `
 #exp .exp-team{display:flex;gap:5px;padding:5px;pointer-events:auto;flex-wrap:nowrap;flex:1;min-width:0;max-width:560px}
@@ -425,24 +533,25 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
         <div class="hb-map"></div>
         <div class="hb-roster"></div>
       </div>
-      <div class="hb-sub"><div class="exp-dir"></div><button class="exp-cam" type="button" aria-label="Sprout view">📷</button><button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button><button class="exp-quit" type="button">🗺️ Map</button></div>
+      <div class="hb-sub"><div class="exp-dir"></div><button class="hb-hud" type="button" aria-label="Min HUD: hide or show the menus">⤢</button><button class="hb-more" type="button" aria-label="More">⋯</button><div class="hb-menu"><button class="exp-cam" type="button" aria-label="Sprout view">📷 Views</button><button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button><button class="exp-quit" type="button">🗺️ Map</button></div></div>
       <div class="exp-cams"></div>
       <div class="exp-bubs"></div>
       <div class="exp-stick"><div class="exp-ring"><div class="exp-knob"></div></div></div>
       <div class="exp-feed"></div>
       <div class="hb-panel">
-      <button class="hb-min" type="button" aria-label="Hide or show the Sprout panel">«</button>
+      <div class="hb-m"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-talk" type="button">💬 Talk</button><button class="exp-auto" type="button"></button></div>
+      <button class="hb-min" type="button" aria-label="Hide or show the Sprouts and the bag">«</button>
       <div class="hb-sum"></div>
       <div class="hb-pov"><button type="button" data-pv="l" aria-label="Turn left">◀</button><button type="button" data-pv="in" aria-label="Closer">＋</button><button type="button" data-pv="out" aria-label="Further">－</button><button type="button" data-pv="up" aria-label="Higher or lower">↕</button><button type="button" data-pv="r" aria-label="Turn right">▶</button><button type="button" data-pv="free" aria-label="Unlock from the Sprout and roam the map">🔓</button><button type="button" data-pv="x" aria-label="Back to the normal camera">✖</button></div>
       <div class="hb-free"><button type="button" data-fr="call">📣 Call Sprout here</button><button type="button" data-fr="back">🎯 Back to Sprout</button></div>
       <div class="hb-cross"></div>
-      <div class="hb-low"><button class="hb-face" type="button" aria-label="Lock the camera on this Sprout"><span></span><em>🎥</em></button>
-        <div class="hb-who"><b class="hb-wn"></b><small class="hb-wl"></small><div class="hb-m"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-talk" type="button">💬 Talk</button><button class="exp-auto" type="button"></button></div></div>
-        <div class="exp-pack"><div class="hb-bag"></div><small><span class="exp-pk">0</span> items</small></div></div>
+      <div class="hb-low">
+        <div class="exp-team"></div>
+        <div class="exp-pack"><div class="hb-bag"></div><div class="hb-mini2"></div><small><span class="exp-pk">0</span> items</small></div></div>
       <div class="hb-bar">
         <div class="hb-l exp-acts"><button class="exp-pow" type="button"><span class="ic">⚡</span><div class="cd"></div><small></small></button><button class="exp-combo" type="button"><b></b><small></small></button></div>
-        <div class="exp-team"></div>
-        <div class="hb-r"><button class="hb-tacb" type="button" aria-label="Team tactic"><span>🛡️</span><small>TACTIC</small></button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button><div class="exp-tac"><button type="button" data-t="guard" title="Stick together (1)"><b>🛡️</b><small>TOGETHER</small></button><button type="button" data-t="focus" title="Focus the same foe (2)"><b>🎯</b><small>FOCUS</small></button><button type="button" data-t="flank" title="One distracts, the others hit from behind (3)"><b>🎭</b><small>FLANK</small></button><button type="button" data-t="gather" title="Friends gather resources for the camp (4)"><b>🪓</b><small>GATHER</small></button></div></div>
+        <div class="hb-c"><button class="hb-face" type="button" aria-label="Lock the camera on this Sprout"><span></span><em>🎥</em></button><div class="hb-who"><b class="hb-wn"></b><small class="hb-wl"></small></div></div>
+        <div class="hb-r"><button class="hb-tacb" type="button" aria-label="Team tactic"><span>🛡️</span><small>TACTIC</small></button><button class="hb-sb" type="button" aria-label="Show or hide the summon cards"><span>☁️</span><small>SUMMON</small></button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button><div class="exp-tac"><button type="button" data-t="guard" title="Stick together (1)"><b>🛡️</b><small>TOGETHER</small></button><button type="button" data-t="focus" title="Focus the same foe (2)"><b>🎯</b><small>FOCUS</small></button><button type="button" data-t="flank" title="One distracts, the others hit from behind (3)"><b>🎭</b><small>FLANK</small></button><button type="button" data-t="gather" title="Friends gather resources for the camp (4)"><b>🪓</b><small>GATHER</small></button></div></div>
       </div>
       </div>
       <div class="exp-toast"></div>
@@ -481,7 +590,14 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     $('.hb-free').addEventListener('click', (e) => { const b = e.target.closest('[data-fr]'); if (!b) return; if (b.dataset.fr === 'call') callSprout(); else setFree(false); });
     $('.hb-pov').addEventListener('click', (e) => { const b = e.target.closest('[data-pv]'); if (!b) return; const k = b.dataset.pv; if (k === 'l') lockAng -= Math.PI / 4; else if (k === 'r') lockAng += Math.PI / 4; else if (k === 'in') lockDist = Math.max(1.8, lockDist - 0.9); else if (k === 'out') lockDist = Math.min(9, lockDist + 0.9); else if (k === 'up') lockHi = lockHi > 1 ? 0.12 : lockHi > 0.3 ? 1.3 : 0.42; else if (k === 'free') setFree(true); else setLock(false); });
     $('.hb-sum').addEventListener('click', (e) => { const t = e.target.closest('[data-st]'); if (t) { sumTab = t.dataset.st; hudT = 0; return; } const b = e.target.closest('[data-sm]'); if (b) summon(b.dataset.sm); });
-    $('.hb-min').addEventListener('click', () => { $('.hb-panel').classList.toggle('min'); hudT = 0; });
+    $('.hb-more').addEventListener('click', () => $('.hb-sub').classList.toggle('open'));
+    $('.hb-menu').addEventListener('click', (e) => { if (!e.target.closest('.exp-quit')) setTimeout(() => $('.hb-sub').classList.remove('open'), 150); });
+    const setHudMin = (on) => { ui.classList.toggle('hud-min', on); $('.hb-hud').classList.toggle('on', on); $('.hb-sub').classList.remove('open'); hudT = 0; try { localStorage.setItem('cg.hudMin', on ? '1' : '0'); } catch (e) {} };
+    $('.hb-hud').addEventListener('click', () => { const on = !ui.classList.contains('hud-min'); setHudMin(on); toast(on ? '⤢ Min HUD: tap ⤢ again for the menus' : '⤢ Full menus', 1300); });
+    try { if (localStorage.getItem('cg.hudMin') === '1') setHudMin(true); } catch (e) {}
+    $('.hb-min').addEventListener('click', () => { const on = $('.hb-panel').classList.toggle('min'); $('.hb-min').textContent = on ? '»' : '«'; hudT = 0; try { localStorage.setItem('cg.hudFold', on ? '1' : '0'); } catch (e) { /* private mode */ } });
+    try { if (localStorage.getItem('cg.hudFold') === '1') { $('.hb-panel').classList.add('min'); $('.hb-min').textContent = '»'; } } catch (e) { /* private mode */ }
+    $('.hb-sb').addEventListener('click', () => { const on = ui.classList.toggle('sum-on'); $('.hb-sb').classList.toggle('on', on); hudT = 0; });
     $('.exp-cam').addEventListener('click', () => { render(); cams.classList.toggle('on'); });
     cams.addEventListener('click', (e) => { const b = e.target.closest('[data-cam]'); if (!b) return; setCam(b.dataset.cam); render(); setTimeout(() => cams.classList.remove('on'), 700); }); }
   function setCam(k) { if (!CAMS[k]) return; if (camMode === 'free') setFree(false); if (camMode === 'lock') setLock(false); camMode = k; if (E) camYaw = lead().heading; try { localStorage.setItem('cg.expCam', k); } catch (e) {} if (E) toast(`🎥 ${CAMS[k].label.replace(/^[^A-Za-z]+ /, '')} view`, 900); }
@@ -1614,7 +1730,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     { const mh = maxHealth(L.st); $('.hb-nm').textContent = `${persLabel(L.st).emoji} ${L.name}`; { if (E.phase === 'play' && E.t > 1.2) for (const m of E.team) if (m.face === undefined && !m.out) { const f = facePic(m); m.faceTry = (m.faceTry || 0) + 1; if (f || m.faceTry > 3) m.face = f; break; }
       const fc = L.face ? `<img alt="" src="${L.face}">` : (L.out ? '💫' : persLabel(L.st).emoji), fs = $('.hb-face span'); if (fs._h !== fc) { fs._h = fc; fs.innerHTML = fc; }
       { const sh = `<div class="hb-stab"><button type="button" data-st="summon" class="${sumTab === 'summon' ? 'on' : ''}">✨ Summon</button><button type="button" data-st="conjure" class="${sumTab === 'conjure' ? 'on' : ''}">🌀 Conjure</button></div>` + Object.keys(SUMMONS).filter((k) => !!SUMMONS[k].conjure === (sumTab === 'conjure')).sort((a, b) => (SUMMONS[a].first || 9) - (SUMMONS[b].first || 9)).map((k) => { const cd = (E.sum && E.sum[k]) || 0, S2 = SUMMONS[k]; return `<button type="button" class="hb-card ${cd > 0 ? 'cd' : 'rdy'}" data-sm="${k}" title="${S2.name}" style="border-color:${cd > 0 ? '' : S2.col}">${S2.art && ART[S2.art].ok ? `<img alt="" src="${artUrl(S2.art)}">` : `<b>${S2.icon}</b>`}<small>${S2.name}</small><i></i><u></u></button>`; }).join(''), se = $('.hb-sum'); if (se._h !== sh) { se._h = sh; se.innerHTML = sh; }
-        for (const c of se.querySelectorAll('[data-sm]')) { const k = c.dataset.sm, cd = (E.sum && E.sum[k]) || 0, hgt = Math.round(cd / SUMMONS[k].cd * 100) + '%', tx = cd > 0 ? String(Math.ceil(cd)) : '', ii = c.querySelector('i'), u = c.querySelector('u'); if (ii.style.height !== hgt) ii.style.height = hgt; if (u.textContent !== tx) u.textContent = tx; } } if ($('.hb-wn').textContent !== L.name) $('.hb-wn').textContent = L.name; const lt = 'Lv. ' + L.st.level; if ($('.hb-wl').textContent !== lt) $('.hb-wl').textContent = lt; } { const mi = `🪙 ${L.st.coins || 0} · 🎒 ${bagUsed(L.st)}/${bagSlots(L.st)}`, me = $('.hb-mini'); if (me.textContent !== mi) me.textContent = mi; } { const xb = $('.hb-st:nth-last-child(2) b'); const t = 'L' + L.st.level; if (xb.textContent !== t) xb.textContent = t; } $('.hb-st .hp').style.width = Math.max(0, L.st.health / mh * 100) + '%'; $('.hb-st .sp').style.width = Math.max(0, Math.min(100, L.st.energy)) + '%'; $('.hb-st .xp').style.width = Math.min(100, (L.st.exp || 0) / (L.st.level * 50) * 100) + '%';
+        for (const c of se.querySelectorAll('[data-sm]')) { const k = c.dataset.sm, cd = (E.sum && E.sum[k]) || 0, hgt = Math.round(cd / SUMMONS[k].cd * 100) + '%', tx = cd > 0 ? String(Math.ceil(cd)) : '', ii = c.querySelector('i'), u = c.querySelector('u'); if (ii.style.height !== hgt) ii.style.height = hgt; if (u.textContent !== tx) u.textContent = tx; } } if ($('.hb-wn').textContent !== L.name) $('.hb-wn').textContent = L.name; const lt = 'Lv. ' + L.st.level; if ($('.hb-wl').textContent !== lt) $('.hb-wl').textContent = lt; } { const mi = `🪙 ${L.st.coins || 0} · 🎒 ${bagUsed(L.st)}/${bagSlots(L.st)}`, me = $('.hb-mini2'); if (me.textContent !== mi) me.textContent = mi; } { const xb = $('.hb-st:nth-last-child(2) b'); const t = 'L' + L.st.level; if (xb.textContent !== t) xb.textContent = t; } $('.hb-st .hp').style.width = Math.max(0, L.st.health / mh * 100) + '%'; $('.hb-st .sp').style.width = Math.max(0, Math.min(100, L.st.energy)) + '%'; $('.hb-st .xp').style.width = Math.min(100, (L.st.exp || 0) / (L.st.level * 50) * 100) + '%';
       const its = L.st.bag.items.slice(0, 12), slots = Math.min(12, Math.max(8, bagSlots(L.st))); let bh = ''; for (let k = 0; k < slots; k++) { const it = its[k]; bh += it ? `<i>${itemIcon(it)}${it.n > 1 ? `<em>${it.n}</em>` : ''}</i>` : '<i></i>'; } const bg = $('.hb-bag'); if (bg._h !== bh) { bg._h = bh; bg.innerHTML = bh; } }
     atkBtn.querySelector('.cd').style.height = (L.atkCd / 0.85 * 100) + '%';
     const dl = Math.round(Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z)), Q = questState();

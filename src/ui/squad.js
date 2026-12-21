@@ -77,6 +77,19 @@ const CSS = `
 #exp .hb-roster .sq-orders b{font-size:15px;line-height:1}#exp .hb-roster .sq-orders small{font-size:8.5px;font-weight:900;line-height:1}
 #exp .hb-roster .sq-orders .sq-more b{font-size:12px}
 #exp .hb-roster .sq-groups{top:calc(100% + 52px)}
+/* roster as in Thalrex's picture: ON MISSION | STAND BY side by side, order icons on a tab hanging below */
+#exp .sq-cols{gap:5px;align-items:stretch}
+#exp .sq-col{flex:1 1 0;min-width:0;align-items:stretch;gap:2px}
+#exp .sq-col+.sq-col{padding-left:5px}
+#exp .sq-hd{font-size:8px;letter-spacing:.04em;padding:2px 3px;border-radius:6px;white-space:nowrap;text-align:center}
+#exp .sq-col .sq-grid,#exp .sq-col.few .sq-grid,#exp .sq-col.nil .sq-grid{display:flex;flex-wrap:wrap;gap:2px;width:auto;max-width:none;min-height:22px;max-height:46px;overflow-y:auto;scrollbar-width:none;justify-content:center;align-content:flex-start}
+#exp .sq-col .sq-grid em{line-height:22px;font-size:8.5px}
+#exp .hb-roster .sq-chip{flex:0 0 auto;width:18px;height:22px;border-radius:5px;box-sizing:border-box;padding:0}
+#exp .hb-roster .sq-chip b{font-size:10px}#exp .hb-roster .sq-chip small{display:none}#exp .hb-roster .sq-chip.dead small{display:block;font-size:6.5px}
+#exp .hb-roster .sq-orders{right:-1.5px;top:calc(100% - 2px);padding:3px 6px 5px;gap:3px;border-radius:0 0 13px 13px;background:rgba(24,22,38,.74);border:1.5px solid var(--hbl);border-top:0}
+#exp .hb-roster .sq-orders .sq-ord,#exp .hb-roster .sq-orders .sq-more{width:31px;height:27px;border-radius:8px}
+#exp .hb-roster .sq-orders small{display:none}#exp .hb-roster .sq-orders .sq-more b{font-size:10.5px}
+#exp .hb-roster .sq-groups{top:calc(100% + 40px);right:0}
 `;
 
 /** api: the Lowlands' shared helpers (same shape as the camp's) plus coins(m, n). */
