@@ -74,7 +74,7 @@ export function createSquads(api) {
   let Q = null;   // the live battle state for this trip
 
   // ------------------------------------------------------------------ fog grid
-  const X0 = -30, X1 = 30, Z0 = 8, CELL = 2;
+  let X0 = -30, X1 = 30, Z0 = 8, WD = null; const CELL = 2;   // WD: the island world (free roam), when the map has one
   const gx = (x) => Math.floor((x - X0) / CELL), gz = (z) => Math.floor((Z0 - z) / CELL);
   function reveal(x, z, r) {
     const W = Q.fogW, H = Q.fogH, c0 = Math.max(0, gx(x - r)), c1 = Math.min(W - 1, gx(x + r)), r0 = Math.max(0, gz(z + r)), r1 = Math.min(H - 1, gz(z - r));
@@ -116,16 +116,19 @@ export function createSquads(api) {
   // ------------------------------------------------------------------ setup
   function setup() {
     Q = null; const E = api.E(); if (!E || !E.R.battle) { sync(); return; }
-    const LEN = api.LEN, W = Math.ceil((X1 - X0) / CELL), H = Math.ceil((Z0 + LEN + 6) / CELL);
-    Q = { fog: new Uint8Array(W * H), fogW: W, fogH: H, newSeen: 0, squads: new Map(), sel: new Set(), groups: { A: null, B: null }, point: null, nests: [], caches: [], shots: [], t: 0, uiT: 0, mapT: 0, cleared: false, viewIdx: -1 };
+    WD = (api.world && api.world()) || null; if (WD) { X0 = WD.bounds.x0; X1 = WD.bounds.x1; Z0 = WD.bounds.z0; } else { X0 = -30; X1 = 30; Z0 = 8; }
+    const LEN = api.LEN, W = Math.ceil((X1 - X0) / CELL), H = WD ? Math.ceil((Z0 - WD.bounds.z1) / CELL) : Math.ceil((Z0 + LEN + 6) / CELL);
+    Q = { fog: new Uint8Array(W * H), fogW: W, fogH: H, newSeen: 0, land: null, landImg: null, squads: new Map(), sel: new Set(), groups: { A: null, B: null }, point: null, nests: [], caches: [], shots: [], t: 0, uiT: 0, mapT: 0, cleared: false, viewIdx: -1 };
     const scene = api.scene(), rnd = E.rnd;
+    if (WD) { Q.land = new Uint8Array(W * H); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cg = cv.getContext('2d'), COL = { village: '#7fb04a', redwood: '#3f6b3a', thorn: '#4a5046', lava: '#4a3530', desert: '#e2c48a' };
+      cg.fillStyle = '#3f8fc4'; cg.fillRect(0, 0, W, H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL, L = WD.landAt(x, z); if (WD.walkable(x, z, 0)) Q.land[j * W + i] = 1; if (L.d > 0) { cg.fillStyle = COL[WD.isles[L.isle].biome]; cg.fillRect(i, j, 1, 1); } } Q.landImg = cv; }
     // three Seed Rot camps off the path, deeper = bigger
-    ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([z, side], i) => { const x = api.pathX(z) + side * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
+    ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([a, b, abs], i) => { const z = abs ? b : a, x = abs ? a : api.pathX(a) + b * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
       const n = { i, x, z, obj, hp: 260 + i * 120, max: 260 + i * 120, dead: false, spawnT: 4, guards: [], r: 1.4 }; api.E().colliders.push(n.coll = { x, z, r: 1.3 }); Q.nests.push(n);
       for (let k = 0; k < 3 + i; k++) spawnGuard(n); });
     // resources hidden in the fog
     const kinds = ['seeds', 'dew', 'coins', 'dew', 'seeds', 'coins'];
-    kinds.forEach((kind, i) => { let x, z, t = 0; do { z = -12 - rnd() * (LEN - 22); x = api.pathX(z) + (rnd() < 0.5 ? -1 : 1) * (4 + rnd() * 8); t++; } while (t < 30 && (api.blocked(x, z, 0.8) || Q.caches.some((c) => Math.hypot(c.x - x, c.z - z) < 8)));
+    (WD ? [...kinds, ...kinds] : kinds).forEach((kind, i) => { let x, z, t = 0; do { if (WD) { const q = WD.randLand(rnd); x = q.x; z = q.z; } else { z = -12 - rnd() * (LEN - 22); x = api.pathX(z) + (rnd() < 0.5 ? -1 : 1) * (4 + rnd() * 8); } t++; } while (t < 30 && (api.blocked(x, z, 0.8) || Q.caches.some((c) => Math.hypot(c.x - x, c.z - z) < 8)));
       const obj = cacheMesh(kind); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj); Q.caches.push({ kind, x, z, obj, taken: false }); });
     // each Sprout gets a squad: the leader 10, the others 3 (dev numbers; change with the 🧪 buttons)
     E.team.forEach((m, i) => { const sq = { m, size: i === E.lead ? SQUAD_MAX : 3, units: [], col: CMD_COL[i % CMD_COL.length] }; Q.squads.set(m, sq); fillSquad(sq, true); });
@@ -200,7 +203,7 @@ export function createSquads(api) {
   });
   map.addEventListener('pointerdown', (e) => {
     if (!Q) return; e.preventDefault(); e.stopPropagation(); if (!map.classList.contains('big')) { setBig(true); return; } setTimeout(() => setBig(false), 250); const r = map.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
-    const v = mapView(), x = v.x0 + mx * v.w, z = v.z0 - my * v.h; Q.point = { x, z, t: 2.5 };
+    const v = mapView(), x = v.x0 + mx * v.w, z = WD ? v.z0 - (1 - my) * v.h : v.z0 - my * v.h; Q.point = { x, z, t: 2.5 };
     const k = Q.lastOrder === 'recon' || Q.lastOrder === 'follow' || !Q.lastOrder ? 'attack' : Q.lastOrder; order(k === 'hold' ? 'hold' : 'attack', { x, z });
   });
   function chipHtml(u) {
@@ -223,13 +226,14 @@ export function createSquads(api) {
     else sq.units.forEach((u, i) => { const c = bar.querySelector(`[data-u="${i}"]`); if (!c) return; const bar2 = c.querySelector('i'), sm = c.querySelector('small');
       const sc = `scaleX(${u.dead ? 0 : Math.max(0, u.hp / u.max).toFixed(2)})`; if (bar2.style.transform !== sc) bar2.style.transform = sc; if (u.dead) { const t = `⏳${Math.ceil(u.regrow)}`; if (sm.textContent !== t) sm.textContent = t; } });
   }
-  function mapView() { const LEN = api.LEN; return { x0: -23, w: 46, z0: 6, h: LEN + 8 }; }
+  const LEN0 = () => api.LEN;
+  function mapView() { const LEN = api.LEN; return WD ? { x0: X0, w: X1 - X0, z0: Z0, h: Z0 - WD.bounds.z1 } : { x0: -23, w: 46, z0: 6, h: LEN + 8 }; }
   function drawMap() {
-    const g = map.getContext('2d'), W = map.width, H = map.height, v = mapView(), sx = W / v.w, sz = H / v.h, P = (x, z) => [(x - v.x0) * sx, (v.z0 - z) * sz];
-    g.fillStyle = '#7fb04a'; g.fillRect(0, 0, W, H);
-    g.strokeStyle = '#e0c890'; g.lineWidth = 7; g.beginPath(); for (let z = v.z0; z >= v.z0 - v.h; z -= 2) { const [x, y] = P(api.pathX(z), z); z === v.z0 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
+    const g = map.getContext('2d'), W = map.width, H = map.height, v = mapView(), sx = W / v.w, sz = H / v.h, P = WD ? (x, z) => [(x - v.x0) * sx, H - (v.z0 - z) * sz] : (x, z) => [(x - v.x0) * sx, (v.z0 - z) * sz];   // the world map has north (the Dune Sea) at the top, like the painting
+    g.fillStyle = '#7fb04a'; g.fillRect(0, 0, W, H); if (WD) { g.imageSmoothingEnabled = true; g.save(); g.translate(0, H); g.scale(1, -1); g.drawImage(Q.landImg, 0, 0, W, H); g.restore(); g.strokeStyle = '#8a5f38'; g.lineWidth = 4; for (const [bx0, bz0, bx1, bz1] of WD.bridges) { const [ax, ay] = P(bx0, bz0), [cx, cy] = P(bx1, bz1); g.beginPath(); g.moveTo(ax, ay); g.lineTo(cx, cy); g.stroke(); } }
+    g.strokeStyle = '#e0c890'; g.lineWidth = WD ? 3 : 7; g.beginPath(); for (let z = WD ? 4 : v.z0; z >= (WD ? -LEN0() : v.z0 - v.h); z -= 2) { const [x, y] = P(api.pathX(z), z); z === (WD ? 4 : v.z0) ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
     // fog
-    g.fillStyle = '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - j * CELL); g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
+    g.fillStyle = WD ? 'rgba(29,22,38,.74)' : '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - (WD ? j + 1 : j) * CELL); g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
     const dot = (x, z, r, c, ring) => { const [px, py] = P(x, z); g.beginPath(); g.arc(px, py, r, 0, 6.28); g.fillStyle = c; g.fill(); if (ring) { g.lineWidth = 2; g.strokeStyle = ring; g.stroke(); } };
     const lift = api.LIFT; dot(lift.x, lift.z, 6, '#ffffff', '#7fd3ff');
     for (const c of Q.caches) if (c.seen && !c.taken) { const [px, py] = P(c.x, c.z); g.font = '18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CACHES[c.kind].icon, px, py); }
@@ -244,12 +248,12 @@ export function createSquads(api) {
   const v2 = new THREE.Vector3();
   function steer(u, tx, tz, dt, near = 0.4, spd = u.T.speed) {
     let dx = tx - u.pos.x, dz = tz - u.pos.z; const d = Math.hypot(dx, dz); let mx = 0, mz = 0;
-    if (d > near) { const w = api.nav && api.nav(u, tx, tz); if (w && !w.last) { dx = w.x - u.pos.x; dz = w.z - u.pos.z; } const dd = Math.hypot(dx, dz) || 1; mx = dx / dd; mz = dz / dd; }   // nav mesh waypoint round the house
+    if (d > near) { const w = api.nav && api.nav(u, tx, tz), wg = WD && !(w && !w.last) && WD.guide(u.pos.x, u.pos.z, tx, tz); if (w && !w.last) { dx = w.x - u.pos.x; dz = w.z - u.pos.z; } else if (wg) { dx = wg.x - u.pos.x; dz = wg.z - u.pos.z; } const dd = Math.hypot(dx, dz) || 1; mx = dx / dd; mz = dz / dd; }   // nav mesh waypoint round the house
     for (const o of u.sq.units) { if (o === u || o.dead) continue; const ox = u.pos.x - o.pos.x, oz = u.pos.z - o.pos.z, od = Math.hypot(ox, oz); if (od < 0.65 && od > 1e-4) { mx += ox / od * 0.9; mz += oz / od * 0.9; } }
     v2.set(mx * spd, 0, mz * spd); u.vel.lerp(v2, 1 - Math.exp(-dt * 8));
     let nx = u.pos.x + u.vel.x * dt, nz = u.pos.z + u.vel.z * dt;
     for (const c of api.E().colliders) { const cx = nx - c.x, cz = nz - c.z, cd = Math.hypot(cx, cz), rr = c.r + 0.25; if (cd < rr && cd > 1e-4) { nx = c.x + cx / cd * rr; nz = c.z + cz / cd * rr; } }
-    nx = Math.max(api.pathX(nz) - 15, Math.min(api.pathX(nz) + 15, nx)); nz = Math.max(-api.LEN + 1, Math.min(5, nz)); u.pos.x = nx; u.pos.z = nz;
+    if (WD) { const q = WD.step(u.pos.x, u.pos.z, nx, nz); nx = q.x; nz = q.z; } else { nx = Math.max(api.pathX(nz) - 15, Math.min(api.pathX(nz) + 15, nx)); nz = Math.max(-api.LEN + 1, Math.min(5, nz)); } u.pos.x = nx; u.pos.z = nz;
     if (Math.hypot(u.vel.x, u.vel.z) > 0.2) u.heading = Math.atan2(u.vel.x, u.vel.z);
     return d;
   }
@@ -280,7 +284,7 @@ export function createSquads(api) {
   /** the nearest fogged cell to scout, a little ahead of the scout and spread between scouts. */
   function reconGoal(u) {
     let best = null; const W = Q.fogW;
-    for (let j = 0; j < Q.fogH; j += 2) for (let i = 0; i < W; i += 2) { if (Q.fog[j * W + i]) continue; const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL; if (Math.abs(x - api.pathX(z)) > 14 || z < -api.LEN + 2 || z > 5) continue;
+    for (let j = 0; j < Q.fogH; j += 2) for (let i = 0; i < W; i += 2) { if (Q.fog[j * W + i]) continue; const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL; if (WD ? !Q.land[j * W + i] : (Math.abs(x - api.pathX(z)) > 14 || z < -api.LEN + 2 || z > 5)) continue;
       let d = Math.hypot(x - u.pos.x, z - u.pos.z); for (const o of live()) if (o !== u && o.reconGoal) { const od = Math.hypot(o.reconGoal.x - x, o.reconGoal.z - z); if (od < 8) d += (8 - od) * 2; } if (!best || d < best.d) best = { x, z, d }; }
     return best;
   }
@@ -330,6 +334,7 @@ export function createSquads(api) {
     // squads follow the team: a Sprout who faints leaves its soldiers holding
     for (const [m, sq] of Q.squads) { for (const u of sq.units) {
       if (u.dead) { u.regrow -= dt; if (u.regrow <= 0 && !m.out) regrow(u); continue; }
+      if (WD && u.order === 'follow' && !m.out && Math.hypot(u.pos.x - m.pos.x, u.pos.z - m.pos.z) > 36) { const q = WD.dryNear(m.pos.x + (Math.random() - 0.5) * 3, m.pos.z + 1 + Math.random() * 2); u.pos.x = q.x; u.pos.z = q.z; u.vel.set(0, 0, 0); }   // left far behind in the wide world: hop back to the Sprout
       if (m.out && u.order === 'follow') { u.order = 'hold'; u.goal = { x: u.pos.x, z: u.pos.z, i: 0, n: 1 }; }
       unitTick(u, dt); const y = api.height(u.pos.x, u.pos.z), mv = Math.hypot(u.vel.x, u.vel.z) > 0.3;
       u.obj.position.set(u.pos.x, y + Math.abs(Math.sin(u.t * (mv ? 10 : 3))) * 0.06, u.pos.z); u.obj.rotation.y = u.heading;

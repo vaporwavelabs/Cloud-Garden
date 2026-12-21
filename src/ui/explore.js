@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import { ELEMENTS, SHOP, maxHealth, itemIcon, itemName } from './garden-game.js';
 import { collect as collectAssets } from '../engine/assets.js';
-import { createWorld, worldHeight, inStream, WORLD_LEN, NEST_SPOTS, SECTIONS as WORLD_SECTIONS } from './world.js';
+import { createWorld, worldHeight, worldStep, worldGuide, walkable, randLand, dryNear, landAt, BRIDGE_LIST, WORLD_LEN, NEST_SPOTS, BOUNDS, ISLES } from './world.js';
 import { ensurePers, persLabel, persKnobs, grow, trustOf, addTrust, BAGS, BAG_ORDER, MEDS, bagSlots, bagUsed, bagRoom, bagAdd, bagCount, bagTake } from './personality.js';
 import { SEEDS, VITAS } from './sprouts.js';
 import { loadedCreatureClips } from '../creature/creature.js';
@@ -58,7 +58,7 @@ export const REGIONS = {
       tips: ['Build the Seed Nursery first: battle seeds do the hauling for you.', 'A Watchtower near the Heartroot helps when the raids come.', 'Tell your seeds to Defend where you stand, and they will hold that spot.'],
       gift: () => ({ k: 'food', id: 'leaf', n: 2 }), quest: { item: 'acorn', name: 'Shiny Acorn', icon: '🌰', need: 3, ask: 'My winter acorns rolled away. Find me 3 Shiny Acorns?', thanks: 'Oh, my acorns! Bless your little leaves.' } },
     elder: 'rot', foes: ['rot', 'rot', 'rot', 'thorn'], trees: 'round', pal: { grass: ['#8cc84a', '#9bd35a', '#7fbf3f', '#a8d86a'], path: '#e0c890', rock: '#a29e95', leaf: ['#5f9e2f', '#86ba35', '#6fae3b', '#9cc84a'], fog: '#d6ecc8', sky: ['#bfe6f7', '#eef7e2'], flower: ['#ffd24d', '#ffffff', '#ff9ec7'] } },
-  battlelab: { name: 'Battle Lab', dev: true, battle: true, world: true, danger: 2, lv: 1, icon: '🧪', blurb: 'A road through five lands: Village Green, Redwood Grove, Thornmire, Ember Fields and the Dune Sea. Each land loads as you arrive. Your Sprout leads 10 soldier seeds; Seed Rot camps hide in the fog.',
+  battlelab: { name: 'Battle Lab', dev: true, battle: true, world: true, danger: 2, lv: 1, icon: '🧪', blurb: 'Six islands in a wide river, joined by bridges: Sprout Docks, Village Green, Thornmire, Redwood Grove, Ember Fields and the Dune Sea. Roam anywhere; each island loads as you come near. Your Sprout leads 10 soldier seeds; Seed Rot camps hide in the fog.',
     npc: { id: 'burr', name: 'Sergeant Burr', icon: '🦔', kind: 'tortoise', hello: 'Ten-hut, sprouts! Pick your soldiers, give the order, and mind the fog.',
       tips: ['Tap a soldier chip to pick one, or All, 🌿 or 🫛 for a group. Hold A or B to save a group.', 'Recon scouts run into the fog. Camps and caches show on the map once found.', 'Tap the mini map to send the picked soldiers there. Fallen soldiers regrow at their Sprout.'],
       gift: () => ({ k: 'med', id: 'balm', n: 1 }), quest: { item: 'acorn', name: 'Shiny Acorn', icon: '🌰', need: 3, ask: 'Lost my 3 lucky acorns out there. Bring them back, soldier?', thanks: 'My acorns! Carry on.' } },
@@ -459,7 +459,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const NAV_DEV = /[?&]nav=1/.test(location.search);
   let HOUSE = null, HL = null, HB = null;   // the Blue House on battle maps: plan, walking, built meshes
   let WORLD = null, isWorld = false, fogTo = null, fogFar = 62;   // the sectioned Battle Lab world (ui/world.js)
-  function height(x, z) { let h = baseHeight(x, z); if (isWorld) h = worldHeight(x, z, h, pathX); return HOUSE ? HOUSE.groundAt(x, z, h) : h; }
+  function height(x, z) { const h = isWorld ? worldHeight(x, z, pathX) : baseHeight(x, z); return HOUSE ? HOUSE.groundAt(x, z, h) : h; }
   function baseHeight(x, z) {
     const d = Math.abs(x - pathX(z));
     let h = (vnoise(x * 0.08, z * 0.08) - 0.5) * 1.6 + (vnoise(x * 0.25 + 9, z * 0.25) - 0.5) * 0.35;
@@ -476,7 +476,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     disposeScene(); const R = REGIONS[k], P = R.pal, rnd = rng(k.length * 977 + 13); WORLD = null; isWorld = !!R.world; LEN = isWorld ? WORLD_LEN : 92; fogTo = null; fogFar = 62; const CL = !isWorld;   // CL: the classic one-piece map
     scene = new THREE.Scene();
     HOUSE = null; HL = null; HB = null;
-    if (R.battle) { const hz = -16; HOUSE = createBlueHouse({ scene, x: pathX(hz) + 7.2, z: hz, rot: -Math.PI / 2, baseHeight: (x, z) => (isWorld ? worldHeight(x, z, baseHeight(x, z), pathX) : baseHeight(x, z)) }); }
+    if (R.battle) { const hz = isWorld ? -40 : -16; HOUSE = createBlueHouse({ scene, x: pathX(hz) + (isWorld ? 9 : 7.2), z: hz, rot: -Math.PI / 2, baseHeight: (x, z) => (isWorld ? worldHeight(x, z, pathX) : baseHeight(x, z)) }); }
     // sky gradient + fog
     { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, P.sky[0]); gr.addColorStop(1, P.sky[1]); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t; }
@@ -569,16 +569,16 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       cloud.position.y = 9; lift.add(beam, ring, cloud); lift.userData = { ring, cloud }; lift.position.set(LIFT.x, height(LIFT.x, LIFT.z), LIFT.z); scene.add(lift); }
     E = { R, P, rnd, colliders, mists, lift, sun, team: [], lead: 0, geodes: [], foes: [], loot: [], fx: [], t: 0, kills: 0, chest: null, elder: null, phase: 'descend', dT: 0, near: false, done: false, cold: R.cold ? 1 : 0, comboCd: 0, help: null, npc: null, veil: 0, ledge: null, ride: null, ledgeAt: LEDGE, nums: [], heavy: [], tactic: 'guard', decoy: null, focus: null, decoyT: 0 };
     if (isWorld) {   // the world is built in sections around the leader; section 0 (and the Blue House in it) comes first
-      WORLD = createWorld({ scene, pathX, height, vnoise, rng, colliders, inPlaza: (x, z, r) => !!(HOUSE && HOUSE.inPlaza(x, z, r)),
+      WORLD = createWorld({ scene, pathX, height, rng, colliders, inPlaza: (x, z, r) => !!(HOUSE && HOUSE.inPlaza(x, z, r)),
         onEnter: (Sx, i, first) => { fogTo = new THREE.Color(Sx.fog); fogFar = Sx.far; if (!first) { toast(`${Sx.icon} ${Sx.name}`, 2200); feed(`${Sx.icon} Entering ${Sx.name}`, 'grow'); } },
-        onLoad: (i, on) => { if (i !== 0 || !HB) return; if (on) { if (!HB.group.parent) scene.add(HB.group); } else if (HB.group.parent) { scene.remove(HB.group); const c = collectAssets([HB.group]); for (const t of c.tex) t.dispose(); for (const g2 of c.geo) g2.dispose(); } } });
-      WORLD.update(0, 0); }
+        onLoad: (id, on) => { if (id !== 'village' || !HB) return; if (on) { if (!HB.group.parent) scene.add(HB.group); } else if (HB.group.parent) { scene.remove(HB.group); const c = collectAssets([HB.group]); for (const t of c.tex) t.dispose(); for (const g2 of c.geo) g2.dispose(); } } });
+      WORLD.update(LIFT.x, LIFT.z, 0); }
     // foes and forage along the path: more and stronger the deeper you go
     const n = R.battle ? 0 : 7 + R.danger * 3;
     for (let i = 0; i < n; i++) { const t = (i + 0.6 + rnd() * 0.6) / (n + 0.8), z = (R.rts ? -30 : -10) - t * (LEN - (R.rts ? 44 : 24)), x = pathX(z) + (rnd() - 0.5) * 10, type = R.foes[(rnd() * R.foes.length) | 0]; spawnFoe(type, x, z, 1 + t * 0.6 + (R.danger - 1) * 0.25); }
     // the Elder guards the chest by the cave
     { const z = -LEN + 6, x = pathX(z); E.elder = spawnFoe(R.elder, x, z, 2.2 + R.danger * 0.35, true); }
-    const nl = (16 + R.danger * 3) * (isWorld ? 3 : 1); for (let i = 0; i < nl; i++) { const t = rnd(), z = -4 - t * (LEN - 12), x = pathX(z) + (rnd() - 0.5) * 16; if (blocked(x, z, 0.5)) continue; spawnLoot(rollLoot(t), x, z); }
+    const nl = (16 + R.danger * 3) * (isWorld ? 3 : 1); for (let i = 0; i < nl; i++) { let t = rnd(), z = -4 - t * (LEN - 12), x = pathX(z) + (rnd() - 0.5) * 16; if (isWorld && i % 2) { const q = randLand(rnd, pathX); x = q.x; z = q.z; t = clamp(-z / LEN, 0, 1); } if (blocked(x, z, 0.5)) continue; spawnLoot(rollLoot(t), x, z); }
     { const z = -LEN + 4, x = pathX(z) + 1.6; const chest = new THREE.Group(); const box = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.75), new THREE.MeshStandardMaterial({ color: '#9a6538', roughness: 0.7 }));
       box.position.y = 0.35; const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.375, 0.375, 1.1, 14, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: '#b07a45', roughness: 0.6 })); lid.rotation.z = Math.PI / 2; lid.position.y = 0.7;
       const band = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.12, 0.79), new THREE.MeshStandardMaterial({ color: '#ffd24d', metalness: 0.6, roughness: 0.3 })); band.position.y = 0.55;
@@ -588,7 +588,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     E.stat = { dmg: 0, crits: 0, combos: 0, killsBy: {}, depth: 0 };
     E.snap = { bags: Object.fromEntries(E.team.map((m) => [m.key, bagMap(m.st)])), quests: JSON.stringify((S().quests || {})[R.npc.id] || {}), stock: rts.active() ? { ...rts.state().stock } : null }; setTactic(R.rts && E.team.length > 1 ? 'gather' : 'guard', true);
   }
-  function blocked(x, z, r = 0.4) { if (HOUSE && HOUSE.inPlaza(x, z, r + 0.5)) return true; for (const c of E.colliders) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + r) ** 2) return true; return false; }
+  function blocked(x, z, r = 0.4) { if (isWorld && !walkable(x, z, pathX, r)) return true; if (HOUSE && HOUSE.inPlaza(x, z, r + 0.5)) return true; for (const c of E.colliders) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + r) ** 2) return true; return false; }
 
 
   // ---------------------------------------------------------------- foes
@@ -747,7 +747,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   // ---------------------------------------------------------------- NPC: info, gifts, side quests, trades
   function questState() { const s = S(); s.quests = s.quests || {}; const q = E.R.npc.quest; return s.quests[E.R.npc.id] || (s.quests[E.R.npc.id] = { active: false, have: 0, need: q.need, done: 0 }); }
   function makeNpc() {
-    const N = E.R.npc, z = -LEN * 0.34, side = pathX(z - 1) > pathX(z) ? -1 : 1, x = pathX(z) + side * 4.2, y = height(x, z), g = new THREE.Group();
+    const N = E.R.npc, z = isWorld ? -70 : -LEN * 0.34, side = pathX(z - 1) > pathX(z) ? -1 : 1, x = pathX(z) + side * 4.2, y = height(x, z), g = new THREE.Group();
     const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
     if (N.kind === 'tortoise') { const shell = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M('#6f8f3a', { flatShading: true })); shell.position.y = 0.35; shell.scale.set(1, 0.75, 1.15);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.25, 16), M('#c9b27a')); body.position.y = 0.3; const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), M('#c9b27a')); head.position.set(0, 0.55, 1.05);
@@ -1006,6 +1006,10 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   function stopLoop() { cancelAnimationFrame(raf); raf = 0; }
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tv = new THREE.Vector3(), proj = new THREE.Vector3();
 
+  let catchT = 0;
+  /** the world is wide: a friend left far behind (stuck at a shore, or the leader was carried off) hops back beside the leader */
+  function worldCatchUp(dt) { catchT -= dt; if (catchT > 0) return; catchT = 1; const L = lead(); if (L.onLedge || L.lvl) return;
+    E.team.forEach((m, i) => { if (m === L || m.out || m.onLedge || m.carry) return; if (Math.hypot(m.pos.x - L.pos.x, m.pos.z - L.pos.z) < 34) return; const q = dryNear(L.pos.x + (i % 2 ? 1.4 : -1.4), L.pos.z + 1.2, pathX); m.pos.x = q.x; m.pos.z = q.z; m.pos.y = height(q.x, q.z); m.lvl = 0; m.vel.set(0, 0, 0); burst(q.x, m.pos.y + 0.5, q.z, '#ffffff', 8, 1.5); }); }
   function moveMember(m, mx, mz, speed, dt) {
     const spd = speed * (1 + (m.gb ? m.gb.speed : 0)); tv.set(mx * spd, 0, mz * spd); m.vel.lerp(tv, 1 - Math.exp(-dt * 10));
     let nx = m.pos.x + m.vel.x * dt, nz = m.pos.z + m.vel.z * dt;
@@ -1019,9 +1023,10 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       if (v > 0.25) { const want = Math.atan2(m.vel.x, m.vel.z); let d2 = want - m.heading; d2 = Math.atan2(Math.sin(d2), Math.cos(d2)); m.heading += d2 * (1 - Math.exp(-dt * 12)); }
       if (!(m.onceT > 0)) { if (v > 0.3) play(m, 'Walk', { ts: clamp(v / 2.2, 0.6, 2.2) }); else play(m, 'Idle'); } return v; }
     if (E.ledge && Math.hypot(nx - E.ledge.x, nz - E.ledge.z) < E.ledge.r + 0.3) { const dx = nx - E.ledge.x, dz = nz - E.ledge.z, d = Math.hypot(dx, dz) || 1; nx = E.ledge.x + dx / d * (E.ledge.r + 0.3); nz = E.ledge.z + dz / d * (E.ledge.r + 0.3); }
-    nx = clamp(nx, pathX(nz) - 12, pathX(nz) + 12); nz = clamp(nz, -LEN + 1.6, 3.5);
+    if (!isWorld) { nx = clamp(nx, pathX(nz) - 12, pathX(nz) + 12); nz = clamp(nz, -LEN + 1.6, 3.5); }
     for (const c of E.colliders) { const dx = nx - c.x, dz = nz - c.z, d = Math.hypot(dx, dz), rr = c.r + 0.35; if (d < rr && d > 1e-4) { nx = c.x + dx / d * rr; nz = c.z + dz / d * rr; } }
     for (const o of E.team) { if (o === m || o.out) continue; const dx = nx - o.pos.x, dz = nz - o.pos.z, d = Math.hypot(dx, dz); if (d < 0.75 && d > 1e-4) { nx = o.pos.x + dx / d * 0.75; nz = o.pos.z + dz / d * 0.75; } }
+    if (isWorld) { const q = worldStep(m.pos.x, m.pos.z, nx, nz, pathX); nx = q.x; nz = q.z; }   // water stops a Sprout: slide along the shore
     m.pos.x = nx; m.pos.z = nz; m.pos.y = height(nx, nz) - (inRiver(nx, nz) ? 0.35 : 0);
     const v = Math.hypot(m.vel.x, m.vel.z);
     if (v > 0.25) { const want = Math.atan2(m.vel.x, m.vel.z); let d = want - m.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); m.heading += d * (1 - Math.exp(-dt * 12)); }
@@ -1031,7 +1036,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   function goTo(m, x, z, dt, near = 0.6, fast = 1) {
     if (HL && m !== lead()) { const L = lead(), r = HL.navStep(m, x, z, L.lvl && HL.onUpper(x, z) ? 1 : 0); if (r && !r.last) { const d0 = Math.hypot(x - m.pos.x, z - m.pos.z); goRaw(m, r.x, r.z, dt, 0.2, fast); return Math.max(d0, near + 1); } }
     return goRaw(m, x, z, dt, near, fast); }
-  function goRaw(m, x, z, dt, near = 0.6, fast = 1) { const dx = x - m.pos.x, dz = z - m.pos.z, d = Math.hypot(dx, dz); const L = lead(); const far = dist2(m.pos, L.pos) > 9 ? 1.5 : 1;
+  function goRaw(m, x, z, dt, near = 0.6, fast = 1) { if (isWorld) { const w = worldGuide(m.pos.x, m.pos.z, x, z, pathX); if (w) { const d0 = Math.hypot(x - m.pos.x, z - m.pos.z); x = w.x; z = w.z; const dx = x - m.pos.x, dz = z - m.pos.z, d = Math.hypot(dx, dz) || 1; moveMember(m, dx / d, dz / d, 3.6 * fast * 1.3, dt); return Math.max(d0, near + 1); } } const dx = x - m.pos.x, dz = z - m.pos.z, d = Math.hypot(dx, dz); const L = lead(); const far = dist2(m.pos, L.pos) > 9 ? 1.5 : 1;
     const sp2 = 3.6 * fast * far * (m.st.energy < 5 ? 0.6 : 1) * (inRiver(m.pos.x, m.pos.z) && !m.gb.wade ? 0.6 : 1); if (d > near) moveMember(m, dx / d, dz / d, sp2, dt); else moveMember(m, 0, 0, 0, dt); return d; }
   function nearestFoe(p, r) { let best = null; for (const f of E.foes) { if (f.dead) continue; const d = dist2(f.obj.position, p); if (d < r && (!best || d < best.d)) best = { f, d }; } return best; }
 
@@ -1139,7 +1144,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (E.auto) autoLead(L, dt); else moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) && !L.gb.wade ? 0.6 : 1), dt);
     if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
     tacticTick(dt); heavyTick(dt); rts.tick(dt); squads.tick(dt);
-    if (WORLD) { WORLD.update(lead().pos.z, E.t); if (fogTo && scene.fog) { scene.fog.color.lerp(fogTo, 1 - Math.exp(-dt * 1.2)); scene.fog.far += (fogFar - scene.fog.far) * (1 - Math.exp(-dt * 1.2)); scene.fog.near = scene.fog.far * 0.35; } }
+    if (WORLD) { WORLD.update(lead().pos.x, lead().pos.z, E.t); worldCatchUp(dt); if (fogTo && scene.fog) { scene.fog.color.lerp(fogTo, 1 - Math.exp(-dt * 1.2)); scene.fog.far += (fogFar - scene.fog.far) * (1 - Math.exp(-dt * 1.2)); scene.fog.near = scene.fog.far * 0.35; } }
     if (HB) { const L = lead(), p = HOUSE.toLocal(L.pos.x, L.pos.z), under = !L.lvl && p.x > -6.2 && p.x < 6.2 && p.z > -4.6 && p.z < 4.8;
       const inRoom = !!(L.lvl && HL.inRoom(L.pos.x, L.pos.z)); E.inHouse = under ? 'under' : inRoom ? 'room' : ''; HB.upper.visible = !under; HB.roof.visible = !under && !inRoom; for (const n of HB.glow) if (n.material.emissiveIntensity != null) n.material.emissiveIntensity = 1.9 + Math.sin(E.t * 2.3) * 0.35; }
     // companions
@@ -1160,10 +1165,10 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       const chase = tgt && (d < f.sense || tgt.isUnit || (f.taunt && f.taunt.m === tgt && d < f.sense * 1.7)) && tgt.pos.z < 2.5 && Math.hypot(tgt.pos.x - LIFT.x, tgt.pos.z - LIFT.z) > 2.6 && !(f.frozen > 0);
       let tx = 0, tz = 0, sp2 = 0;
       if (f.frozen > 0) { f.frozen -= dt; }
-      else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; if (HL) { const w = HL.navStep(f.navA || (f.navA = { pos: o.position, lvl: 0 }), tgt.pos.x, tgt.pos.z, 0); if (w && !w.last) { const wd = Math.hypot(w.x - o.position.x, w.z - o.position.z) || 1; tx = (w.x - o.position.x) / wd; tz = (w.z - o.position.z) / wd; } } sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) { if (tgt.soldier) squads.hurtUnit(tgt, f); else if (tgt.isUnit) rts.hurtUnit(tgt, f); else hurt(tgt, f); } }
+      else if (chase) { tx = (tgt.pos.x - o.position.x) / d; tz = (tgt.pos.z - o.position.z) / d; if (isWorld) { const w = worldGuide(o.position.x, o.position.z, tgt.pos.x, tgt.pos.z, pathX); if (w) { const wd = Math.hypot(w.x - o.position.x, w.z - o.position.z) || 1; tx = (w.x - o.position.x) / wd; tz = (w.z - o.position.z) / wd; } } if (HL) { const w = HL.navStep(f.navA || (f.navA = { pos: o.position, lvl: 0 }), tgt.pos.x, tgt.pos.z, 0); if (w && !w.last) { const wd = Math.hypot(w.x - o.position.x, w.z - o.position.z) || 1; tx = (w.x - o.position.x) / wd; tz = (w.z - o.position.z) / wd; } } sp2 = f.speed * (f.lunge > 0 ? 1.8 : 1); if (d < f.r + 0.55 && f.cd <= 0) { if (tgt.soldier) squads.hurtUnit(tgt, f); else if (tgt.isUnit) rts.hurtUnit(tgt, f); else hurt(tgt, f); } }
       else { const rg = rts.raidGoal(f); if (rg) f.wander = new THREE.Vector3(rg.x, 0, rg.z); else if (!f.wander || Math.random() < dt * 0.25) { const a = Math.random() * 6.28; f.wander = new THREE.Vector3(f.home.x + Math.cos(a) * 3, 0, f.home.z + Math.sin(a) * 3); }
         const wx = f.wander.x - o.position.x, wz = f.wander.z - o.position.z, wd = Math.hypot(wx, wz); if (wd > 0.3) { tx = wx / wd; tz = wz / wd; sp2 = f.speed * 0.35; } }
-      if (!chase || d > f.r + 0.45) { o.position.x += tx * sp2 * dt; o.position.z += tz * sp2 * dt; }
+      if (!chase || d > f.r + 0.45) { const fx = o.position.x + tx * sp2 * dt, fz = o.position.z + tz * sp2 * dt; if (isWorld) { const q = worldStep(o.position.x, o.position.z, fx, fz, pathX); o.position.x = q.x; o.position.z = q.z; } else { o.position.x = fx; o.position.z = fz; } }
       f.lunge = Math.max(0, f.lunge - dt); if (sp2 > 0) o.rotation.y = Math.atan2(tx, tz);
       const gy = height(o.position.x, o.position.z); o.position.y = f.F.float ? gy + 0.5 + Math.sin(f.phase * 3) * 0.15 : gy + (f.frozen > 0 ? 0 : Math.abs(Math.sin(f.phase * (chase ? 9 : 4))) * 0.12);
       f.body.scale.y = (f.type === 'thorn' ? 0.6 : f.type === 'rot' ? 1.05 : 0.85) * (1 + Math.sin(f.phase * 8) * 0.06); if (o.userData.cloud) { o.userData.cloud.position.x = Math.sin(f.phase * 1.3) * 0.08; o.userData.cloud.rotation.y += dt * 0.6; }
@@ -1395,7 +1400,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const rts = createRTS({ ui, scene: () => scene, E: () => E, camera: () => camera, region: () => region, S, save: () => game.save(), height, pathX, LIFT, lead: () => lead(), alive: () => alive(), dist2,
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), say: (...a) => say(...a), blocked: (...a) => blocked(...a), esc });
-  const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, get LEN() { return LEN; }, nestSpots: () => (isWorld ? NEST_SPOTS : null), lead: () => lead(), alive: () => alive(),
+  const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, get LEN() { return LEN; }, nestSpots: () => (isWorld ? NEST_SPOTS : null), world: () => (isWorld ? { bounds: BOUNDS, isles: ISLES, bridges: BRIDGE_LIST(pathX), walkable: (x, z, r) => walkable(x, z, pathX, r), step: (px, pz, nx, nz) => worldStep(px, pz, nx, nz, pathX), guide: (x, z, tx, tz) => worldGuide(x, z, tx, tz, pathX), randLand: (rnd) => randLand(rnd, pathX), dryNear: (x, z) => dryNear(x, z, pathX), landAt } : null), lead: () => lead(), alive: () => alive(),
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : null, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
   function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead(); { const hh = $('.hb-top').offsetHeight; if (hh && hh !== ui._hbh) { ui._hbh = hh; ui.style.setProperty('--hbh', hh + 'px'); } }
