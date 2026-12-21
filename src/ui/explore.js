@@ -19,6 +19,8 @@
 // Each region has a friendly NPC with tips, a gift, trades and a side quest.
 import * as THREE from 'three';
 import { ELEMENTS, SHOP, maxHealth, itemIcon, itemName } from './garden-game.js';
+import { collect as collectAssets } from '../engine/assets.js';
+import { createWorld, worldHeight, inStream, WORLD_LEN, NEST_SPOTS, SECTIONS as WORLD_SECTIONS } from './world.js';
 import { ensurePers, persLabel, persKnobs, grow, trustOf, addTrust, BAGS, BAG_ORDER, MEDS, bagSlots, bagUsed, bagRoom, bagAdd, bagCount, bagTake } from './personality.js';
 import { SEEDS, VITAS } from './sprouts.js';
 import { loadedCreatureClips } from '../creature/creature.js';
@@ -56,7 +58,7 @@ export const REGIONS = {
       tips: ['Build the Seed Nursery first: battle seeds do the hauling for you.', 'A Watchtower near the Heartroot helps when the raids come.', 'Tell your seeds to Defend where you stand, and they will hold that spot.'],
       gift: () => ({ k: 'food', id: 'leaf', n: 2 }), quest: { item: 'acorn', name: 'Shiny Acorn', icon: '🌰', need: 3, ask: 'My winter acorns rolled away. Find me 3 Shiny Acorns?', thanks: 'Oh, my acorns! Bless your little leaves.' } },
     elder: 'rot', foes: ['rot', 'rot', 'rot', 'thorn'], trees: 'round', pal: { grass: ['#8cc84a', '#9bd35a', '#7fbf3f', '#a8d86a'], path: '#e0c890', rock: '#a29e95', leaf: ['#5f9e2f', '#86ba35', '#6fae3b', '#9cc84a'], fog: '#d6ecc8', sky: ['#bfe6f7', '#eef7e2'], flower: ['#ffd24d', '#ffffff', '#ff9ec7'] } },
-  battlelab: { name: 'Battle Lab', dev: true, battle: true, danger: 2, lv: 1, icon: '🧪', blurb: 'Dev test ground for battles. Your Sprout leads 10 soldier seeds (friends lead 3). Three Seed Rot camps hide in the fog: send scouts on Recon, then attack.',
+  battlelab: { name: 'Battle Lab', dev: true, battle: true, world: true, danger: 2, lv: 1, icon: '🧪', blurb: 'A road through five lands: Village Green, Redwood Grove, Thornmire, Ember Fields and the Dune Sea. Each land loads as you arrive. Your Sprout leads 10 soldier seeds; Seed Rot camps hide in the fog.',
     npc: { id: 'burr', name: 'Sergeant Burr', icon: '🦔', kind: 'tortoise', hello: 'Ten-hut, sprouts! Pick your soldiers, give the order, and mind the fog.',
       tips: ['Tap a soldier chip to pick one, or All, 🌿 or 🫛 for a group. Hold A or B to save a group.', 'Recon scouts run into the fog. Camps and caches show on the map once found.', 'Tap the mini map to send the picked soldiers there. Fallen soldiers regrow at their Sprout.'],
       gift: () => ({ k: 'med', id: 'balm', n: 1 }), quest: { item: 'acorn', name: 'Shiny Acorn', icon: '🌰', need: 3, ask: 'Lost my 3 lucky acorns out there. Bring them back, soldier?', thanks: 'My acorns! Carry on.' } },
@@ -82,7 +84,7 @@ const FOES = {
   beetle: { name: 'Iron Beetle', hp: 55, dmg: 10, speed: 2.1, r: 0.65, sense: 6.5, col: '#8d939e', eye: '#ff4a3d', exp: 12, metal: true },
   brute: { name: 'Frost brute', hp: 90, dmg: 15, speed: 1.8, r: 1.0, sense: 6.5, col: '#7fa6c9', eye: '#ffffff', exp: 16 },
 };
-export const LEN = 92;          // path length (z from 0 down to -LEN)
+export let LEN = 92;          // path length (z from 0 down to -LEN)
 const pathX = (z) => 6 * Math.sin(z * 0.07) + 3 * Math.sin(z * 0.023 + 1);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -224,6 +226,7 @@ const CSS4 = `
 #exp .exp-feed{top:auto!important;bottom:calc(190px + env(safe-area-inset-bottom));left:calc(8px + env(safe-area-inset-left));max-width:62vw}
 #exp .exp-feed span{font-size:11px!important;padding:3px 9px;background:rgba(24,22,38,.6);color:#fff}
 #exp .exp-feed span:not(:nth-last-child(-n+2)){display:none}
+#exp .exp-feed span.grow,#exp .exp-feed span.combo,#exp .exp-feed span.help{color:#2a2440}
 #exp .exp-toast{font-size:18px;top:30%}
 #exp .exp-dmg{font-size:16px}#exp .exp-dmg.y{font-size:19px}#exp .exp-dmg.r{font-size:24px}#exp .exp-dmg.m{font-size:12px}
 #exp .hb-low{position:absolute;left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:8px;pointer-events:none}
@@ -455,7 +458,8 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
 
   const NAV_DEV = /[?&]nav=1/.test(location.search);
   let HOUSE = null, HL = null, HB = null;   // the Blue House on battle maps: plan, walking, built meshes
-  function height(x, z) { const h = baseHeight(x, z); return HOUSE ? HOUSE.groundAt(x, z, h) : h; }
+  let WORLD = null, isWorld = false, fogTo = null, fogFar = 62;   // the sectioned Battle Lab world (ui/world.js)
+  function height(x, z) { let h = baseHeight(x, z); if (isWorld) h = worldHeight(x, z, h, pathX); return HOUSE ? HOUSE.groundAt(x, z, h) : h; }
   function baseHeight(x, z) {
     const d = Math.abs(x - pathX(z));
     let h = (vnoise(x * 0.08, z * 0.08) - 0.5) * 1.6 + (vnoise(x * 0.25 + 9, z * 0.25) - 0.5) * 0.35;
@@ -469,10 +473,10 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   function inRiver(x, z) { const r = REGIONS[region]; return !!r.water && Math.abs(z - riverZ() - Math.sin(x * 0.2) * 1.5) < 2.4; }
 
   function build(k) {
-    disposeScene(); const R = REGIONS[k], P = R.pal, rnd = rng(k.length * 977 + 13);
+    disposeScene(); const R = REGIONS[k], P = R.pal, rnd = rng(k.length * 977 + 13); WORLD = null; isWorld = !!R.world; LEN = isWorld ? WORLD_LEN : 92; fogTo = null; fogFar = 62; const CL = !isWorld;   // CL: the classic one-piece map
     scene = new THREE.Scene();
     HOUSE = null; HL = null; HB = null;
-    if (R.battle) { const hz = -16; HOUSE = createBlueHouse({ scene, x: pathX(hz) + 7.2, z: hz, rot: -Math.PI / 2, baseHeight }); }
+    if (R.battle) { const hz = -16; HOUSE = createBlueHouse({ scene, x: pathX(hz) + 7.2, z: hz, rot: -Math.PI / 2, baseHeight: (x, z) => (isWorld ? worldHeight(x, z, baseHeight(x, z), pathX) : baseHeight(x, z)) }); }
     // sky gradient + fog
     { const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, P.sky[0]); gr.addColorStop(1, P.sky[1]); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t; }
@@ -482,7 +486,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const sun = new THREE.DirectionalLight('#fff2d8', 2.1); sun.position.set(-8, 16, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
     const sc = sun.shadow.camera; sc.left = -16; sc.right = 16; sc.top = 16; sc.bottom = -16; sc.near = 1; sc.far = 50; sun.shadow.bias = -0.0008; scene.add(sun, sun.target);
     // ground: one heightfield with vertex colours (grass shades, the stone path, snow, river bed)
-    const W = 64, D = LEN + 30, gx = 128, gz = 240, geo = new THREE.PlaneGeometry(W, D, gx, gz); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, -LEN / 2);
+    const W = 64, D = LEN + 30, gx = CL ? 128 : 1, gz = CL ? 240 : 1, geo = new THREE.PlaneGeometry(W, D, gx, gz); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, -LEN / 2);
     const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), cg = P.grass.map((c) => new THREE.Color(c)), cp = new THREE.Color(P.path), tmp = new THREE.Color(), dark = new THREE.Color('#2e4a2a'), sand = new THREE.Color('#d8c48c'), bed = new THREE.Color('#5d8fa3');
     for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i); let y = height(x, z); if (HOUSE && HOUSE.inPlaza(x, z, -0.3)) y -= 0.15;   // tuck the grass under the cobbles
       const n = vnoise(x * 0.35, z * 0.35), n2 = vnoise(x * 1.3 + 4, z * 1.3); tmp.copy(cg[Math.floor(n * cg.length) % cg.length]).lerp(cg[(Math.floor(n * cg.length) + 1) % cg.length], n2);
@@ -493,7 +497,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       if (R.water) { const rz = Math.abs(z - riverZ() - Math.sin(x * 0.2) * 1.5); if (rz < 4) tmp.lerp(sand, smooth(4, 2.6, rz)); if (rz < 2.6) { tmp.lerp(bed, smooth(2.6, 1.6, rz)); y -= smooth(2.6, 1.2, rz) * 0.6; } }
       pos.setY(i, y); col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b; }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
-    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })); ground.receiveShadow = true; scene.add(ground);
+    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })); ground.receiveShadow = true; if (CL) scene.add(ground);
     if (R.water) { const wg = new THREE.PlaneGeometry(W, 5.2, 64, 4); wg.rotateX(-Math.PI / 2); const wp = wg.attributes.position; for (let i = 0; i < wp.count; i++) wp.setZ(i, wp.getZ(i) + riverZ() + Math.sin(wp.getX(i) * 0.2) * 1.5);
       const water = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: '#69b9e0', roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.82 })); water.position.y = -0.38; water.name = 'river'; scene.add(water);
       // stepping stones across
@@ -501,7 +505,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       for (let i = -2; i <= 2; i++) { const z = riverZ() + i * 1.05, x = pathX(z) + Math.sin(i) * 0.4, s = new THREE.Mesh(sg, sm); s.position.set(x, -0.28, z + Math.sin(x * 0.2) * 1.5); s.rotation.y = i; s.castShadow = s.receiveShadow = true; scene.add(s); } }
     // instanced scenery
     const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S3 = new THREE.Vector3(), E3 = new THREE.Euler();
-    const inst = (geo2, mat, list, shadow = true) => { const im = new THREE.InstancedMesh(geo2, mat, list.length); list.forEach((t, i) => { Q.setFromEuler(E3.set(t.rx || 0, t.ry || 0, t.rz || 0)); M4.compose(V.set(t.x, t.y, t.z), Q, S3.set(t.sx, t.sy ?? t.sx, t.sz ?? t.sx)); im.setMatrixAt(i, M4); if (t.c) im.setColorAt(i, t.c); });
+    const inst = (geo2, mat, list, shadow = true) => { if (!list.length) return null; const im = new THREE.InstancedMesh(geo2, mat, list.length); list.forEach((t, i) => { Q.setFromEuler(E3.set(t.rx || 0, t.ry || 0, t.rz || 0)); M4.compose(V.set(t.x, t.y, t.z), Q, S3.set(t.sx, t.sy ?? t.sx, t.sz ?? t.sx)); im.setMatrixAt(i, M4); if (t.c) im.setColorAt(i, t.c); });
       im.castShadow = shadow; im.receiveShadow = true; scene.add(im); return im; };
     const colliders = [];
     if (HOUSE) { HB = HOUSE.build(); HL = houseLevel(HOUSE, HB); colliders.push(...HL.colliders);
@@ -513,7 +517,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     // trees: everywhere off the corridor, a few inside it
     const trunks = [], crowns = [], cones = [], caps = [];
     const leaf = P.leaf.map((c) => new THREE.Color(c));
-    for (let i = 0; i < 520; i++) { const z = 12 - rnd() * (LEN + 22), side = rnd() < 0.5 ? -1 : 1, d = 8.5 + Math.pow(rnd(), 0.6) * 22, x = pathX(z) + side * d; if (Math.abs(x) > 31) continue; if (Math.hypot(x - LEDGE.x, z - LEDGE.z) < 6) continue;
+    for (let i = 0; i < (CL ? 520 : 0); i++) { const z = 12 - rnd() * (LEN + 22), side = rnd() < 0.5 ? -1 : 1, d = 8.5 + Math.pow(rnd(), 0.6) * 22, x = pathX(z) + side * d; if (Math.abs(x) > 31) continue; if (Math.hypot(x - LEDGE.x, z - LEDGE.z) < 6) continue;
       if (z < -LEN + 4 && Math.abs(x - pathX(z)) < 10) continue; if (R.rts && z > -30 && z < 6 && d < 14) continue; if (HOUSE && HOUSE.inPlaza(x, z, 3)) continue; const y = height(x, z), s = 0.8 + rnd() * 0.9;
       const kind = R.trees === 'round' ? (rnd() < 0.85 ? 'round' : 'pine') : R.trees === 'mix' ? (rnd() < 0.5 ? 'round' : 'pine') : 'pine';
       if (d < 12.5) colliders.push({ x, z, r: 0.7 * s });
@@ -530,28 +534,28 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const rocks = [], rc = new THREE.Color(P.rock);
     const outcrop = (cx, cz, n, sz, coll = true) => { for (let i = 0; i < n; i++) { const x = cx + (rnd() - 0.5) * sz * 2, z = cz + (rnd() - 0.5) * sz * 2, s = 0.5 + rnd() * 1.1 * (sz / 2.2); if (HOUSE && HOUSE.inPlaza(x, z, 2)) continue;
       rocks.push({ x, y: height(x, z) + s * 0.35, z, sx: s * (1 + rnd() * 0.4), sy: s * (0.8 + rnd() * 0.8), sz: s, rx: rnd(), ry: rnd() * 6, c: rc.clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.1) }); if (coll) colliders.push({ x, z, r: s * 0.95 }); } };
-    for (let z = R.rts ? -28 : -8; z > -LEN + 8; z -= 11 + rnd() * 6) { const side = rnd() < 0.5 ? -1 : 1; outcrop(pathX(z) + side * (5 + rnd() * 4), z, 4 + ((rnd() * 4) | 0), 1.8 + rnd()); }
-    if (!R.rts) outcrop(pathX(-30) + 2.5, -30, 6, 1.1);
+    for (let z = R.rts ? -28 : -8; CL && z > -LEN + 8; z -= 11 + rnd() * 6) { const side = rnd() < 0.5 ? -1 : 1; outcrop(pathX(z) + side * (5 + rnd() * 4), z, 4 + ((rnd() * 4) | 0), 1.8 + rnd()); }
+    if (!R.rts && CL) outcrop(pathX(-30) + 2.5, -30, 6, 1.1);
     // the cave: a big rock face with a doorway at the end of the path
-    const cz = -LEN + 2, cx = pathX(cz); for (let i = 0; i < 14; i++) { const a = (i / 13 - 0.5) * 2.6, x = cx + Math.sin(a) * 4.2, z = cz - 1.5 - Math.cos(a) * 1.6 + (rnd() - 0.5), s = 1.3 + rnd() * 1.4; rocks.push({ x, y: height(x, z) + s * 0.6 + (Math.abs(a) < 0.5 ? 1.6 : 0.4), z, sx: s * 1.2, sy: s * 1.5, sz: s, ry: rnd() * 6, rx: rnd(), c: rc.clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.08) }); }
+    const cz = -LEN + 2, cx = pathX(cz); for (let i = 0; i < (CL ? 14 : 0); i++) { const a = (i / 13 - 0.5) * 2.6, x = cx + Math.sin(a) * 4.2, z = cz - 1.5 - Math.cos(a) * 1.6 + (rnd() - 0.5), s = 1.3 + rnd() * 1.4; rocks.push({ x, y: height(x, z) + s * 0.6 + (Math.abs(a) < 0.5 ? 1.6 : 0.4), z, sx: s * 1.2, sy: s * 1.5, sz: s, ry: rnd() * 6, rx: rnd(), c: rc.clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.08) }); }
     inst(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true }), rocks);
     { const door = new THREE.Group(), y0 = height(cx, cz - 1.2); const arch = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.22, 8, 16, Math.PI), new THREE.MeshStandardMaterial({ color: '#8a5a2e', roughness: 0.8 }));
       arch.position.y = 1.3; const hole = new THREE.Mesh(new THREE.CircleGeometry(1.05, 20, 0, Math.PI), new THREE.MeshBasicMaterial({ color: '#1a120c' })); hole.position.set(0, 1.3, -0.02);
       const low = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.3), new THREE.MeshBasicMaterial({ color: '#1a120c' })); low.position.set(0, 0.65, -0.02);
       const glow = new THREE.PointLight('#ffb35c', 6, 6, 2); glow.position.set(0, 1, 0.5);
-      door.add(arch, hole, low, glow); door.position.set(cx, y0, cz - 1.0); scene.add(door);
-      for (let i = 0; i < 3; i++) { const st2 = new THREE.Mesh(new THREE.BoxGeometry(2.2 - i * 0.2, 0.18, 0.6), new THREE.MeshStandardMaterial({ color: P.path, roughness: 0.9 })); st2.position.set(cx, y0 + 0.09 + i * 0.18, cz + 0.6 - i * 0.5); st2.receiveShadow = true; scene.add(st2); } }
+      door.add(arch, hole, low, glow); door.position.set(cx, y0, cz - 1.0); if (CL) scene.add(door);
+      for (let i = 0; i < (CL ? 3 : 0); i++) { const st2 = new THREE.Mesh(new THREE.BoxGeometry(2.2 - i * 0.2, 0.18, 0.6), new THREE.MeshStandardMaterial({ color: P.path, roughness: 0.9 })); st2.position.set(cx, y0 + 0.09 + i * 0.18, cz + 0.6 - i * 0.5); st2.receiveShadow = true; scene.add(st2); } }
     // the stone path: irregular flagstones laid along the winding path (like the clearing)
     { const slabs = [], pc = new THREE.Color(P.path);
-      for (let z = 5; z > -LEN + 1; z -= 0.42) { const cx0 = pathX(z), w = 1.15 + 0.3 * vnoise(z * 0.3, 2);
+      for (let z = CL ? 5 : -1e9; z > -LEN + 1; z -= 0.42) { const cx0 = pathX(z), w = 1.15 + 0.3 * vnoise(z * 0.3, 2);
         for (let j = -2; j <= 2; j++) { if (rnd() < 0.12) continue; const x = cx0 + j * w * 0.42 + (rnd() - 0.5) * 0.18, zz = z + (rnd() - 0.5) * 0.15, s2 = 0.2 + rnd() * 0.07; if (HOUSE && HOUSE.inPlaza(x, zz, 0.2)) continue;
           slabs.push({ x, y: height(x, zz) + 0.03, z: zz, sx: s2 * (1 + rnd() * 0.5), sy: 0.05, sz: s2, ry: rnd() * 6, c: pc.clone().offsetHSL((rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.12) }); } }
       inst(new THREE.CylinderGeometry(1, 0.95, 1, 6), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), slabs, false); }
     // flowers + grass tufts on the meadow
     const flowers = [], fcols = P.flower.map((c) => new THREE.Color(c)), tufts = [];
-    for (let i = 0; i < 70; i++) { const z = -rnd() * (LEN - 6), x = pathX(z) + (rnd() - 0.5) * 20; if (Math.abs(x - pathX(z)) < 2) continue; const c = fcols[(rnd() * fcols.length) | 0];
+    for (let i = 0; i < (CL ? 70 : 0); i++) { const z = -rnd() * (LEN - 6), x = pathX(z) + (rnd() - 0.5) * 20; if (Math.abs(x - pathX(z)) < 2) continue; const c = fcols[(rnd() * fcols.length) | 0];
       for (let j = 0; j < 9; j++) { const fx = x + (rnd() - 0.5) * 1.6, fz = z + (rnd() - 0.5) * 1.6; if (HOUSE && HOUSE.inPlaza(fx, fz, 0.6)) continue; flowers.push({ x: fx, y: height(fx, fz) + 0.12, z: fz, sx: 0.09 + rnd() * 0.05, c }); } }
-    for (let i = 0; i < 900; i++) { const z = 4 - rnd() * (LEN + 4), x = pathX(z) + (rnd() - 0.5) * 24; if (Math.abs(x - pathX(z)) < 1.8 || (HOUSE && HOUSE.inPlaza(x, z, 0.6))) continue; tufts.push({ x, y: height(x, z) + 0.1, z, sx: 0.12 + rnd() * 0.1, sy: 0.25 + rnd() * 0.25, ry: rnd() * 6, c: cg[(rnd() * cg.length) | 0].clone().multiplyScalar(0.8) }); }
+    for (let i = 0; i < (CL ? 900 : 0); i++) { const z = 4 - rnd() * (LEN + 4), x = pathX(z) + (rnd() - 0.5) * 24; if (Math.abs(x - pathX(z)) < 1.8 || (HOUSE && HOUSE.inPlaza(x, z, 0.6))) continue; tufts.push({ x, y: height(x, z) + 0.1, z, sx: 0.12 + rnd() * 0.1, sy: 0.25 + rnd() * 0.25, ry: rnd() * 6, c: cg[(rnd() * cg.length) | 0].clone().multiplyScalar(0.8) }); }
     inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.6 }), flowers, false);
     inst(new THREE.ConeGeometry(1, 1, 4), new THREE.MeshStandardMaterial({ roughness: 1 }), tufts, false);
     // mist: soft sprites drifting over the forest edge
@@ -564,12 +568,17 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       const cloud = new THREE.Group(); for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#dfefff', emissiveIntensity: 0.25 })); b.position.set((i - 3) * 0.75, Math.sin(i) * 0.25, (i % 2) * 0.5); b.scale.setScalar(0.7 + (i % 3) * 0.25); cloud.add(b); }
       cloud.position.y = 9; lift.add(beam, ring, cloud); lift.userData = { ring, cloud }; lift.position.set(LIFT.x, height(LIFT.x, LIFT.z), LIFT.z); scene.add(lift); }
     E = { R, P, rnd, colliders, mists, lift, sun, team: [], lead: 0, geodes: [], foes: [], loot: [], fx: [], t: 0, kills: 0, chest: null, elder: null, phase: 'descend', dT: 0, near: false, done: false, cold: R.cold ? 1 : 0, comboCd: 0, help: null, npc: null, veil: 0, ledge: null, ride: null, ledgeAt: LEDGE, nums: [], heavy: [], tactic: 'guard', decoy: null, focus: null, decoyT: 0 };
+    if (isWorld) {   // the world is built in sections around the leader; section 0 (and the Blue House in it) comes first
+      WORLD = createWorld({ scene, pathX, height, vnoise, rng, colliders, inPlaza: (x, z, r) => !!(HOUSE && HOUSE.inPlaza(x, z, r)),
+        onEnter: (Sx, i, first) => { fogTo = new THREE.Color(Sx.fog); fogFar = Sx.far; if (!first) { toast(`${Sx.icon} ${Sx.name}`, 2200); feed(`${Sx.icon} Entering ${Sx.name}`, 'grow'); } },
+        onLoad: (i, on) => { if (i !== 0 || !HB) return; if (on) { if (!HB.group.parent) scene.add(HB.group); } else if (HB.group.parent) { scene.remove(HB.group); const c = collectAssets([HB.group]); for (const t of c.tex) t.dispose(); for (const g2 of c.geo) g2.dispose(); } } });
+      WORLD.update(0, 0); }
     // foes and forage along the path: more and stronger the deeper you go
     const n = R.battle ? 0 : 7 + R.danger * 3;
     for (let i = 0; i < n; i++) { const t = (i + 0.6 + rnd() * 0.6) / (n + 0.8), z = (R.rts ? -30 : -10) - t * (LEN - (R.rts ? 44 : 24)), x = pathX(z) + (rnd() - 0.5) * 10, type = R.foes[(rnd() * R.foes.length) | 0]; spawnFoe(type, x, z, 1 + t * 0.6 + (R.danger - 1) * 0.25); }
     // the Elder guards the chest by the cave
     { const z = -LEN + 6, x = pathX(z); E.elder = spawnFoe(R.elder, x, z, 2.2 + R.danger * 0.35, true); }
-    const nl = 16 + R.danger * 3; for (let i = 0; i < nl; i++) { const t = rnd(), z = -4 - t * (LEN - 12), x = pathX(z) + (rnd() - 0.5) * 16; if (blocked(x, z, 0.5)) continue; spawnLoot(rollLoot(t), x, z); }
+    const nl = (16 + R.danger * 3) * (isWorld ? 3 : 1); for (let i = 0; i < nl; i++) { const t = rnd(), z = -4 - t * (LEN - 12), x = pathX(z) + (rnd() - 0.5) * 16; if (blocked(x, z, 0.5)) continue; spawnLoot(rollLoot(t), x, z); }
     { const z = -LEN + 4, x = pathX(z) + 1.6; const chest = new THREE.Group(); const box = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.75), new THREE.MeshStandardMaterial({ color: '#9a6538', roughness: 0.7 }));
       box.position.y = 0.35; const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.375, 0.375, 1.1, 14, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: '#b07a45', roughness: 0.6 })); lid.rotation.z = Math.PI / 2; lid.position.y = 0.7;
       const band = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.12, 0.79), new THREE.MeshStandardMaterial({ color: '#ffd24d', metalness: 0.6, roughness: 0.3 })); band.position.y = 0.55;
@@ -1130,6 +1139,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (E.auto) autoLead(L, dt); else moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) && !L.gb.wade ? 0.6 : 1), dt);
     if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
     tacticTick(dt); heavyTick(dt); rts.tick(dt); squads.tick(dt);
+    if (WORLD) { WORLD.update(lead().pos.z, E.t); if (fogTo && scene.fog) { scene.fog.color.lerp(fogTo, 1 - Math.exp(-dt * 1.2)); scene.fog.far += (fogFar - scene.fog.far) * (1 - Math.exp(-dt * 1.2)); scene.fog.near = scene.fog.far * 0.35; } }
     if (HB) { const L = lead(), p = HOUSE.toLocal(L.pos.x, L.pos.z), under = !L.lvl && p.x > -6.2 && p.x < 6.2 && p.z > -4.6 && p.z < 4.8;
       const inRoom = !!(L.lvl && HL.inRoom(L.pos.x, L.pos.z)); E.inHouse = under ? 'under' : inRoom ? 'room' : ''; HB.upper.visible = !under; HB.roof.visible = !under && !inRoom; for (const n of HB.glow) if (n.material.emissiveIntensity != null) n.material.emissiveIntensity = 1.9 + Math.sin(E.t * 2.3) * 0.35; }
     // companions
@@ -1385,7 +1395,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const rts = createRTS({ ui, scene: () => scene, E: () => E, camera: () => camera, region: () => region, S, save: () => game.save(), height, pathX, LIFT, lead: () => lead(), alive: () => alive(), dist2,
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), say: (...a) => say(...a), blocked: (...a) => blocked(...a), esc });
-  const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, LEN, lead: () => lead(), alive: () => alive(),
+  const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, get LEN() { return LEN; }, nestSpots: () => (isWorld ? NEST_SPOTS : null), lead: () => lead(), alive: () => alive(),
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : null, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
   function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead(); { const hh = $('.hb-top').offsetHeight; if (hh && hh !== ui._hbh) { ui._hbh = hh; ui.style.setProperty('--hbh', hh + 'px'); } }
@@ -1397,7 +1407,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       const its = L.st.bag.items.slice(0, 8), slots = Math.min(8, Math.max(4, bagSlots(L.st))); let bh = ''; for (let k = 0; k < slots; k++) { const it = its[k]; bh += it ? `<i>${itemIcon(it)}${it.n > 1 ? `<em>${it.n}</em>` : ''}</i>` : '<i></i>'; } const bg = $('.hb-bag'); if (bg._h !== bh) { bg._h = bh; bg.innerHTML = bh; } }
     atkBtn.querySelector('.cd').style.height = (L.atkCd / 0.85 * 100) + '%';
     const dl = Math.round(Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z)), Q = questState();
-    $('.exp-dir').textContent = E.near ? '☁️ At the Cloud Lift' : `☁️ Lift ${dl} m${Q.active ? ` · 📜 ${E.R.npc.quest.icon} ${Q.have}/${Q.need}` : ''}${E.chest && E.chest.open ? '' : ' · 💎 chest by the cave'}${L.st.energy < 5 ? ' · 😴 tired' : ''}`; }
+    $('.exp-dir').textContent = E.near ? '☁️ At the Cloud Lift' : `☁️ Lift ${dl} m${Q.active ? ` · 📜 ${E.R.npc.quest.icon} ${Q.have}/${Q.need}` : ''}${E.chest && E.chest.open ? '' : (isWorld ? ` · ${WORLD ? WORLD.section().icon + ' ' + WORLD.section().name : ''}` : ' · 💎 chest by the cave')}${L.st.energy < 5 ? ' · 😴 tired' : ''}`; }
 
   // ---------------------------------------------------------------- end of an expedition
   function finish(ok, why) {
@@ -1443,5 +1453,5 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (rep) setTimeout(() => showRunReport(rep), 350); });
 
   return { open, close, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
-    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, memory: () => (active && renderer ? { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, region: E ? region : null } : null), _nav: () => HL, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };
+    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, memory: () => (active && renderer ? { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, region: E ? region : null, ...(WORLD ? { sections: WORLD.stats() } : {}) } : null), _world: () => WORLD, _nav: () => HL, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };
 }

@@ -120,7 +120,7 @@ export function createSquads(api) {
     Q = { fog: new Uint8Array(W * H), fogW: W, fogH: H, newSeen: 0, squads: new Map(), sel: new Set(), groups: { A: null, B: null }, point: null, nests: [], caches: [], shots: [], t: 0, uiT: 0, mapT: 0, cleared: false, viewIdx: -1 };
     const scene = api.scene(), rnd = E.rnd;
     // three Seed Rot camps off the path, deeper = bigger
-    [[-30, 1], [-55, -1], [-78, 1]].forEach(([z, side], i) => { const x = api.pathX(z) + side * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
+    ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([z, side], i) => { const x = api.pathX(z) + side * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
       const n = { i, x, z, obj, hp: 260 + i * 120, max: 260 + i * 120, dead: false, spawnT: 4, guards: [], r: 1.4 }; api.E().colliders.push(n.coll = { x, z, r: 1.3 }); Q.nests.push(n);
       for (let k = 0; k < 3 + i; k++) spawnGuard(n); });
     // resources hidden in the fog
