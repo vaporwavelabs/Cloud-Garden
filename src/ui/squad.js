@@ -40,6 +40,23 @@ const CSS = `
 #exp .sq-map-tip{position:absolute;right:calc(10px + env(safe-area-inset-right));top:calc(488px + env(safe-area-inset-top));width:88px;font-size:9.5px;font-weight:800;text-align:center;color:#3b3355;background:rgba(255,255,255,.75);border-radius:8px;padding:2px 3px;display:none;pointer-events:none}
 #exp.play .sq-map-tip.on{display:block}
 #exp.sq-on .exp-feed{top:calc(270px + env(safe-area-inset-top))}
+#exp .hb-roster .sq-bar{position:static;width:auto;gap:3px}
+#exp .sq-grid{display:grid;grid-template-columns:repeat(5,24px);gap:2px}
+#exp .hb-roster .sq-chip{width:24px;height:26px;border-radius:7px;border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff}
+#exp .hb-roster .sq-chip b{font-size:11px}#exp .hb-roster .sq-chip small{font-size:7px}
+#exp .hb-roster .sq-chip.sel{background:linear-gradient(135deg,#84cc16,#0ea5e9);box-shadow:0 0 0 1.5px #fff}
+#exp .hb-roster .sq-ord{min-width:0;width:24px;height:24px;padding:0;border-radius:7px;border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;justify-content:center}
+#exp .hb-roster .sq-ord b{font-size:12px}
+#exp .hb-roster .sq-grp{border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;font-size:10px;padding:2px 5px;border-radius:7px}
+#exp .hb-roster .sq-grp.on,#exp .hb-roster .sq-ord.on{background:linear-gradient(135deg,#84cc16,#0ea5e9)}
+#exp .hb-roster .sq-row{gap:2px;flex-wrap:nowrap}
+#exp .hb-roster .sq-groups{display:none;position:absolute;right:6px;top:calc(100% + 4px);z-index:6;padding:6px;border-radius:12px;background:#221f33;border:1.5px solid rgba(255,255,255,.25);box-shadow:0 6px 16px rgba(0,0,0,.4);flex-wrap:wrap;gap:3px;max-width:240px}
+#exp .hb-roster .sq-bar.more .sq-groups{display:flex}
+#exp .hb-roster .sq-dev{border-color:#b89cff;background:rgba(184,156,255,.18);color:#e9ddff;padding:2px 6px;font-size:10px}
+#exp .hb-map .sq-map{position:static;display:block;width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
+#exp .sq-map.big{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(62vw,280px);height:min(70vh,600px);z-index:9;border:3px solid #fff;border-radius:16px;display:block}
+#exp .sq-veil{position:absolute;inset:0;background:rgba(10,8,20,.45);display:none;pointer-events:auto;z-index:8}#exp .sq-veil.on{display:block}
+#exp .sq-map-tip{display:none!important}#exp .sq-map-tip.show{display:block!important;left:50%;right:auto;transform:translateX(-50%);top:calc(50% + min(35vh,300px) + 6px);width:auto;z-index:9;font-size:12px;padding:4px 10px}
 #exp .sq-dev{font:inherit;font-weight:900;font-size:11px;border:2px dashed #b89cff;border-radius:12px;padding:4px 8px;background:rgba(255,255,255,.78);color:#5b3fa0;cursor:pointer}
 `;
 
@@ -47,8 +64,12 @@ const CSS = `
 export function createSquads(api) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const hud = api.ui.querySelector('.exp-hud');
-  const bar = document.createElement('div'); bar.className = 'sq-bar'; hud.appendChild(bar);
-  const map = document.createElement('canvas'); map.className = 'sq-map'; map.width = 184; map.height = 400; hud.appendChild(map);
+  const bar = document.createElement('div'); bar.className = 'sq-bar'; (api.ui.querySelector('.hb-roster') || hud).appendChild(bar);
+  const map = document.createElement('canvas'); map.className = 'sq-map'; map.width = 184; map.height = 400; (api.ui.querySelector('.hb-map') || hud).appendChild(map);
+  // the small map in the top bar opens big on a tap; a tap on the big map sends the picked soldiers there
+  const mapVeil = document.createElement('div'); mapVeil.className = 'sq-veil'; hud.appendChild(mapVeil);
+  const setBig = (on) => { map.classList.toggle('big', on); mapVeil.classList.toggle('on', on); tip.classList.toggle('show', on); (on ? hud : api.ui.querySelector('.hb-map') || hud).appendChild(map); };
+  mapVeil.addEventListener('pointerdown', (e) => { e.preventDefault(); setBig(false); });
   const tip = document.createElement('div'); tip.className = 'sq-map-tip'; tip.textContent = 'Tap the map: send picked soldiers'; hud.appendChild(tip);
   let Q = null;   // the live battle state for this trip
 
@@ -171,14 +192,14 @@ export function createSquads(api) {
   bar.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-g]'); if (!b || !/^[AB]$/.test(b.dataset.g)) return; held = false; clearTimeout(holdT); holdT = setTimeout(() => { held = true; saveGroup(b.dataset.g); }, 550); });
   bar.addEventListener('pointerup', () => clearTimeout(holdT)); bar.addEventListener('pointerleave', () => clearTimeout(holdT));
   bar.addEventListener('click', (e) => {
-    if (!Q) return; const c = e.target.closest('[data-u]'), g = e.target.closest('[data-g]'), o = e.target.closest('[data-o]'), d = e.target.closest('[data-d]');
+    if (!Q) return; if (e.target.closest('[data-m]')) { bar.classList.toggle('more'); sync(true); return; } const c = e.target.closest('[data-u]'), g = e.target.closest('[data-g]'), o = e.target.closest('[data-o]'), d = e.target.closest('[data-d]');
     if (c) toggleUnit(+c.dataset.u);
     else if (g) { if (held) { held = false; return; } const k = g.dataset.g; if (/^[AB]$/.test(k) && !Q.groups[k]) saveGroup(k); else pickGroup(k); }
     else if (o) order(o.dataset.o);
     else if (d) { resize(+d.dataset.d); }
   });
   map.addEventListener('pointerdown', (e) => {
-    if (!Q) return; e.preventDefault(); e.stopPropagation(); const r = map.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
+    if (!Q) return; e.preventDefault(); e.stopPropagation(); if (!map.classList.contains('big')) { setBig(true); return; } setTimeout(() => setBig(false), 250); const r = map.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width, my = (e.clientY - r.top) / r.height;
     const v = mapView(), x = v.x0 + mx * v.w, z = v.z0 - my * v.h; Q.point = { x, z, t: 2.5 };
     const k = Q.lastOrder === 'recon' || Q.lastOrder === 'follow' || !Q.lastOrder ? 'attack' : Q.lastOrder; order(k === 'hold' ? 'hold' : 'attack', { x, z });
   });
@@ -191,11 +212,11 @@ export function createSquads(api) {
     if (!on) return;
     const L = api.lead(), sq = squadOf(L); if (!sq) return;
     const picked = pickedUnits().filter((u) => u.sq === sq).length;
-    const html = `<div class="sq-row">${sq.units.map(chipHtml).join('')}</div>
-      <div class="sq-row"><button type="button" class="sq-grp${Q.selName === 'all' ? ' on' : ''}" data-g="all">All ${sq.units.length}</button><button type="button" class="sq-grp${Q.selName === 'sprig' ? ' on' : ''}" data-g="sprig">🌿</button><button type="button" class="sq-grp${Q.selName === 'pod' ? ' on' : ''}" data-g="pod">🫛</button>
+    const html = `<div class="sq-grid">${sq.units.map(chipHtml).join('')}</div>
+      <div class="sq-row">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord" data-o="${k}" title="${SQ_ORDERS[k].name}"><b>${SQ_ORDERS[k].icon}</b></button>`).join('')}<button type="button" class="sq-grp sq-more${bar.classList.contains('more') ? ' on' : ''}" data-m="1" title="Groups">✔${picked}</button></div>
+      <div class="sq-row sq-groups"><button type="button" class="sq-grp${Q.selName === 'all' ? ' on' : ''}" data-g="all">All ${sq.units.length}</button><button type="button" class="sq-grp${Q.selName === 'sprig' ? ' on' : ''}" data-g="sprig">🌿</button><button type="button" class="sq-grp${Q.selName === 'pod' ? ' on' : ''}" data-g="pod">🫛</button>
         ${['A', 'B'].map((g) => `<button type="button" class="sq-grp${Q.groups[g] ? ' set' : ''}${Q.selName === g ? ' on' : ''}" data-g="${g}" title="Tap to pick, hold to save">${g}${Q.groups[g] ? '·' + Q.groups[g].length : '+'}</button>`).join('')}
-        <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button></div>
-      <div class="sq-row">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord" data-o="${k}"><b>${SQ_ORDERS[k].icon}</b>${SQ_ORDERS[k].name}</button>`).join('')}<span class="sq-grp" style="cursor:default">✔ ${picked}</span></div>`;
+        <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button></div>`;
     // rebuild only when buttons change; health bars and regrow timers update in place, so taps never land on a replaced button
     const sig = html.replace(/transform:scaleX\([^)]*\)/g, '').replace(/⏳\d+/g, '⏳');
     if (sig !== bar._sig) { bar._sig = sig; bar.innerHTML = html; }

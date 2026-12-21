@@ -196,6 +196,71 @@ const CSS3 = `
 #exp .exp-tac button.on{background:linear-gradient(135deg,#ffe08a,#ff9bd2);border-color:#fff;box-shadow:0 0 0 3px rgba(255,155,210,.45),0 6px 14px rgba(120,60,140,.3)}
 #exp .exp-mem .tac{font-size:10px;font-weight:900;color:#a0368a}
 `;
+const CSS4 = `
+/* battle HUD (2026-12-20, from Thalrex's mockup): one top bar, portraits + bag low, one action bar */
+#exp .exp-hud{--hb:rgba(24,22,38,.86);--hbl:rgba(255,255,255,.14)}
+#exp .hb-top{position:absolute;left:calc(6px + env(safe-area-inset-left));right:calc(6px + env(safe-area-inset-right));top:calc(6px + env(safe-area-inset-top));display:flex;gap:6px;align-items:stretch;padding:6px;border-radius:16px;background:var(--hb);border:1.5px solid var(--hbl);box-shadow:0 6px 18px rgba(10,8,20,.35);pointer-events:auto;color:#fff;min-height:64px}
+#exp .hb-lead{flex:1 1 34%;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px}
+#exp .hb-nm{font-weight:900;font-size:12.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#exp .hb-st{display:flex;align-items:center;gap:4px}#exp .hb-st b{font-size:9px;width:15px;opacity:.85}
+#exp .hb-st .exp-bar{flex:1;height:8px;margin:0;background:rgba(255,255,255,.15);border-radius:6px}
+#exp .hb-st i{display:block;height:100%;border-radius:6px;transition:width .3s}
+#exp .hb-st i.hp{background:linear-gradient(90deg,#7ed957,#a3e635)}#exp .hb-st i.sp{background:linear-gradient(90deg,#38bdf8,#60a5fa)}#exp .hb-st i.xp{background:linear-gradient(90deg,#ef4444,#f87171)}
+#exp .hb-map{flex:0 0 58px;border-radius:10px;overflow:hidden;background:#1d1626;display:none;border:1.5px solid var(--hbl)}
+#exp.sq-on .hb-map{display:block}
+#exp .hb-view{position:static!important;flex:0 0 44px;width:auto!important;height:auto!important;border-radius:12px!important;background:rgba(255,255,255,.1)!important;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:19px!important;border:1.5px solid var(--hbl)!important}
+#exp .hb-view small{font-size:7px;font-weight:900;line-height:1.05;text-align:center;opacity:.85}
+#exp .hb-roster{flex:0 1 auto;display:none;flex-direction:column;gap:3px;border-left:1.5px solid var(--hbl);padding-left:6px}
+#exp.sq-on .hb-roster{display:flex}
+#exp .hb-rt{font-size:8.5px;font-weight:900;letter-spacing:.06em;opacity:.8;display:flex;justify-content:space-between;gap:6px}
+#exp .hb-sub{position:absolute;left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));top:calc(var(--hbh,84px) + 10px + env(safe-area-inset-top));display:flex;gap:6px;align-items:center;pointer-events:none}
+#exp .hb-sub .exp-dir{position:static;flex:1;min-width:0;max-width:none;font-size:11.5px;padding:4px 10px;background:rgba(24,22,38,.55);color:#fff}
+#exp .hb-sub .exp-mute,#exp .hb-sub .exp-quit{position:static;pointer-events:auto;flex:0 0 auto;width:auto;height:28px;border-radius:999px;padding:0 10px;font-size:12px;background:rgba(24,22,38,.55);color:#fff}
+#exp .exp-cams{top:calc(var(--hbh,84px) + 44px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right))}
+/* floating joystick: invisible until a thumb lands in the open play area */
+#exp .exp-stick{left:0!important;right:0;top:calc(var(--hbh,84px) + 48px + env(safe-area-inset-top));bottom:calc(196px + env(safe-area-inset-bottom))!important;width:auto!important;height:auto!important;border-radius:0!important;background:none!important;box-shadow:none!important;border:0!important}
+#exp .exp-ring{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.6);opacity:0;transition:opacity .15s;pointer-events:none;left:25%;top:75%}
+#exp .exp-stick.on .exp-ring{opacity:1}
+#exp .exp-feed{top:auto!important;bottom:calc(190px + env(safe-area-inset-bottom));left:calc(8px + env(safe-area-inset-left));max-width:62vw}
+#exp .exp-feed span{font-size:11px!important;padding:3px 9px;background:rgba(24,22,38,.6);color:#fff}
+#exp .exp-feed span:not(:nth-last-child(-n+2)){display:none}
+#exp .exp-toast{font-size:18px;top:30%}
+#exp .exp-dmg{font-size:16px}#exp .exp-dmg.y{font-size:19px}#exp .exp-dmg.r{font-size:24px}#exp .exp-dmg.m{font-size:12px}
+#exp .hb-low{position:absolute;left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:8px;pointer-events:none}
+#exp .hb-low .exp-team{display:flex;gap:6px;padding:0;background:none;box-shadow:none;border:0;flex:0 1 auto;max-width:none;pointer-events:auto}
+#exp .hb-low .exp-mem{flex:0 0 auto;width:70px;padding:4px;border-radius:14px;background:var(--hb);border:2px solid var(--hbl);color:#fff;text-align:center}
+#exp .hb-low .exp-mem.lead{border-color:#f59e0b;background:linear-gradient(180deg,rgba(120,60,20,.92),rgba(40,24,30,.92))}
+#exp .exp-mem .pf{font-size:30px;line-height:38px;height:38px;border-radius:10px;background:rgba(255,255,255,.1)}
+#exp .exp-mem .pn{font-size:10.5px;font-weight:900;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#exp .exp-mem .exp-bar{height:5px;margin-top:3px;background:rgba(255,255,255,.15)}
+#exp .hb-low .exp-pack{margin-left:auto;padding:5px;border-radius:14px;background:var(--hb);border:2px solid var(--hbl);color:#fff;text-align:center;pointer-events:auto;font-size:inherit}
+#exp .hb-bag{display:grid;grid-template-columns:repeat(4,26px);gap:3px}
+#exp .hb-bag i{font-style:normal;width:26px;height:26px;border-radius:7px;background:rgba(255,255,255,.1);font-size:15px;line-height:26px;position:relative}
+#exp .hb-bag i em{position:absolute;right:1px;bottom:-1px;font-size:8px;font-style:normal;font-weight:900}
+#exp .hb-low .exp-pack small{display:block;color:#cfc8e6;font-size:9px;margin-top:2px}
+#exp .hb-bar{position:absolute;left:calc(6px + env(safe-area-inset-left));right:calc(6px + env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));display:flex;gap:6px;align-items:stretch;pointer-events:none;height:76px}
+#exp .hb-l,#exp .hb-r{flex:0 0 auto;display:flex;gap:6px;align-items:center;padding:6px;border-radius:18px;background:var(--hb);border:1.5px solid var(--hbl);pointer-events:auto;position:relative}
+#exp .hb-bar .exp-acts{position:relative;right:auto;bottom:auto;flex-direction:row}
+#exp .hb-m{flex:1;min-width:0;display:flex;pointer-events:auto}
+#exp .hb-m>button{flex:1;min-width:0;border-radius:18px!important;border:2px solid rgba(255,255,255,.8)!important;font-weight:900;font-size:15px!important;color:#fff!important;background:linear-gradient(180deg,#2bb5a0,#13897a)!important;box-shadow:0 6px 16px rgba(10,60,60,.35)!important;padding:4px 8px!important;line-height:1.15;position:static!important;transform:none!important;white-space:normal}
+#exp .hb-m .exp-auto.on{background:linear-gradient(180deg,#7ed957,#3fae5a)!important}
+#exp .hb-m .exp-home,#exp .hb-m .exp-talk{display:none}
+#exp .hb-m .exp-home.on,#exp .hb-m .exp-talk.on{display:block}
+#exp .hb-m .exp-home.on~.exp-auto,#exp .hb-m .exp-talk.on~.exp-auto,#exp .hb-m .exp-home.on~.exp-talk{display:none}
+#exp .hb-m .exp-home{background:linear-gradient(180deg,#7cc7ff,#8b7cf6)!important}
+#exp .hb-m .exp-talk{background:linear-gradient(180deg,#fbbf24,#f59e0b)!important}
+#exp .hb-bar .exp-pow{width:58px;height:58px}
+#exp .hb-bar .exp-combo{position:static;width:58px;height:58px;border-radius:50%;padding:2px;border:2px solid #fff;overflow:hidden}#exp .hb-bar .exp-combo b{font-size:17px}#exp .hb-bar .exp-combo small{font-size:7px;line-height:1.05;white-space:normal}
+#exp .hb-bar .exp-atk{width:62px;height:62px;font-size:26px}
+#exp .hb-bar .exp-atk small{bottom:6px;font-size:8.5px}
+#exp .hb-tacb{width:52px;height:52px;border-radius:50%;border:2px solid #fff;background:radial-gradient(circle at 35% 30%,#d9f99d,#65a30d);font:inherit;cursor:pointer;padding:0;display:none;flex-direction:column;align-items:center;justify-content:center;color:#1a2e05}
+#exp .hb-tacb span{font-size:20px;line-height:1}#exp .hb-tacb small{font-size:7.5px;font-weight:900}
+#exp .hb-r:has(.exp-tac.on) .hb-tacb{display:flex}
+#exp .hb-r .exp-tac{left:auto;right:0;bottom:84px;position:absolute}
+#exp .hb-r .exp-tac.on{display:none}
+#exp .hb-r.tac-open .exp-tac.on{display:flex}
+@media (min-width:700px){#exp .hb-top{left:50%;right:auto;transform:translateX(-50%);width:min(760px,96vw)}#exp .hb-bar{left:50%;right:auto;transform:translateX(-50%);width:min(760px,96vw)}#exp .hb-low{left:50%;right:auto;transform:translateX(-50%);width:min(760px,96vw)}}
+`;
 const CSS2 = `
 #exp .exp-team{display:flex;gap:5px;padding:5px;pointer-events:auto;flex-wrap:nowrap;flex:1;min-width:0;max-width:560px}
 #exp .exp-mem{flex:1;min-width:0;padding:5px 8px;border-radius:14px;background:rgba(255,255,255,.55);cursor:pointer;border:2px solid transparent}
@@ -255,17 +320,28 @@ const CSS2 = `
 `;
 
 export function createExplore({ game, garden, notify = () => {}, onStart = () => {}, onEnd = () => {}, labOnly = () => false, leaveLab = () => {} }) {
-  const st0 = document.createElement('style'); st0.textContent = CSS + CSS2 + CSS3; document.head.appendChild(st0);
+  const st0 = document.createElement('style'); st0.textContent = CSS + CSS2 + CSS3 + CSS4; document.head.appendChild(st0);
   const ui = document.createElement('div'); ui.id = 'exp';
   ui.innerHTML = `<canvas class="exp-gl"></canvas>
     <div class="exp-map"><h2>The Lowlands</h2><div class="sub"></div><div class="exp-stage">${MAP_SVG}</div><div class="exp-info exp-glass"></div></div>
     <div class="exp-hud">
-      <div class="exp-top"><div class="exp-team exp-glass"></div><div class="exp-pack exp-glass">🎒 <span class="exp-pk">0</span><small>items</small></div></div>
-      <div class="exp-dir"></div><div class="exp-feed"></div><button class="exp-quit" type="button">Return to map</button><button class="exp-auto" type="button"></button><div class="exp-tac"><button type="button" data-t="guard" title="Stick together (1)"><b>🛡️</b><small>TOGETHER</small></button><button type="button" data-t="focus" title="Focus the same foe (2)"><b>🎯</b><small>FOCUS</small></button><button type="button" data-t="flank" title="One distracts, the others hit from behind (3)"><b>🎭</b><small>FLANK</small></button><button type="button" data-t="gather" title="Friends gather resources for the camp (4)"><b>🪓</b><small>GATHER</small></button></div><div class="exp-bubs"></div>
-      <div class="exp-stick"><div class="exp-knob"></div></div>
-      <div class="exp-acts"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-talk" type="button">💬 Talk</button><button class="exp-combo" type="button"><b></b><small></small></button><button class="exp-pow" type="button"><span class="ic">⚡</span><div class="cd"></div><small></small></button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button></div>
-      <button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button>
-      <button class="exp-cam" type="button" aria-label="Camera views">🎥</button><div class="exp-cams"></div>
+      <div class="hb-top">
+        <div class="hb-lead"><div class="hb-nm"></div><div class="hb-st"><b>HP</b><div class="exp-bar"><i class="hp"></i></div></div><div class="hb-st"><b>SP</b><div class="exp-bar"><i class="sp"></i></div></div><div class="hb-st"><b>XP</b><div class="exp-bar"><i class="xp"></i></div></div></div>
+        <div class="hb-map"></div>
+        <button class="exp-cam hb-view" type="button" aria-label="Sprout view"><span>📷</span><small>SPROUT VIEW</small></button>
+        <div class="hb-roster"><div class="hb-rt">SOLDIER ROSTER</div></div>
+      </div>
+      <div class="hb-sub"><div class="exp-dir"></div><button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button><button class="exp-quit" type="button">🗺️ Map</button></div>
+      <div class="exp-cams"></div>
+      <div class="exp-bubs"></div>
+      <div class="exp-stick"><div class="exp-ring"><div class="exp-knob"></div></div></div>
+      <div class="exp-feed"></div>
+      <div class="hb-low"><div class="exp-team"></div><div class="exp-pack"><div class="hb-bag"></div><small><span class="exp-pk">0</span> items</small></div></div>
+      <div class="hb-bar">
+        <div class="hb-l exp-acts"><button class="exp-pow" type="button"><span class="ic">⚡</span><div class="cd"></div><small></small></button><button class="exp-combo" type="button"><b></b><small></small></button></div>
+        <div class="hb-m"><button class="exp-home" type="button">☁️ Fly home</button><button class="exp-talk" type="button">💬 Talk</button><button class="exp-auto" type="button"></button></div>
+        <div class="hb-r"><button class="hb-tacb" type="button" aria-label="Team tactic"><span>🛡️</span><small>TACTIC</small></button><button class="exp-atk" type="button" aria-label="Attack"><span class="ic">✨</span><div class="cd"></div><small>TALENT</small></button><div class="exp-tac"><button type="button" data-t="guard" title="Stick together (1)"><b>🛡️</b><small>TOGETHER</small></button><button type="button" data-t="focus" title="Focus the same foe (2)"><b>🎯</b><small>FOCUS</small></button><button type="button" data-t="flank" title="One distracts, the others hit from behind (3)"><b>🎭</b><small>FLANK</small></button><button type="button" data-t="gather" title="Friends gather resources for the camp (4)"><b>🪓</b><small>GATHER</small></button></div></div>
+      </div>
       <div class="exp-toast"></div>
     </div>
     <div class="exp-npc exp-glass"></div>
@@ -730,17 +806,19 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   function feed(t, cls = '') { const s = document.createElement('span'); s.textContent = t; if (cls) s.className = cls; const f = $('.exp-feed'); f.appendChild(s); while (f.children.length > 5) f.firstChild.remove(); setTimeout(() => s.remove(), 4200); }
 
   // ---------------------------------------------------------------- controls
-  function joyMove(e) { const r = stick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, rad = r.width / 2 - 10;
+  const ring = $('.exp-ring'); let joyC = { x: 0, y: 0 };
+  function joyMove(e) { const cx = joyC.x, cy = joyC.y, rad = 50;
     let dx = e.clientX - cx, dy = e.clientY - cy; const d = Math.hypot(dx, dy); if (d > rad) { dx *= rad / d; dy *= rad / d; } joy.x = dx / rad; joy.y = dy / rad; knob.style.transform = `translate(${dx}px,${dy}px)`; }
-  stick.addEventListener('pointerdown', (e) => { e.preventDefault(); joy.id = e.pointerId; stick.setPointerCapture(e.pointerId); joyMove(e); });
+  stick.addEventListener('pointerdown', (e) => { e.preventDefault(); if (joy.id != null) return; joy.id = e.pointerId; stick.setPointerCapture(e.pointerId); const r = stick.getBoundingClientRect(); joyC = { x: e.clientX, y: e.clientY }; ring.style.left = (e.clientX - r.left) + 'px'; ring.style.top = (e.clientY - r.top) + 'px'; stick.classList.add('on'); joyMove(e); });
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === joy.id) joyMove(e); });
-  const joyEnd = (e) => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+  const joyEnd = (e) => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; stick.classList.remove('on'); };
   stick.addEventListener('pointerup', joyEnd); stick.addEventListener('pointercancel', joyEnd);
   atkBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); attack(lead()); });
   comboBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); doCombo(); });
   powBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); const o = E && powOwner(); if (o) useAbil(o.m); });
   talkBtn.addEventListener('click', () => npcTalk());
-  $('.exp-tac').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) setTactic(b.dataset.t); });
+  $('.exp-tac').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) { setTactic(b.dataset.t); $('.hb-r').classList.remove('tac-open'); } });
+  $('.hb-tacb').addEventListener('click', () => $('.hb-r').classList.toggle('tac-open'));
   homeBtn.addEventListener('click', () => finish(true));
   teamEl.addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (!r || !E) return; const i = +r.dataset.i; if (E.team[i] && !E.team[i].out && i !== E.lead) { E.lead = i; say(lead(), 'cheer', '🫡', `🎮 You now steer ${lead().name}`); } });
   $('.exp-quit').addEventListener('click', () => { if (E && E.phase === 'play') { const q = $('.exp-quit'); if (q.dataset.sure) { finish(false, 'quit'); } else { q.dataset.sure = '1'; q.textContent = 'Tap again: leave, bags dropped'; setTimeout(() => { delete q.dataset.sure; q.textContent = 'Return to map'; }, 3000); } } });
@@ -795,7 +873,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const TACTICS = { guard: { icon: '🛡️', name: 'Stick together', tip: 'Friends guard each other' }, focus: { icon: '🎯', name: 'Focus', tip: 'Everyone hits the same foe' }, flank: { icon: '🎭', name: 'Distract & flank', tip: 'One distracts, the others sneak behind' }, gather: { icon: '🪓', name: 'Gather', tip: 'Friends gather and haul to camp' } };
   function setTactic(t, quiet = false, fromAuto = false) {
     if (!E || !TACTICS[t]) return; if (fromAuto && E.tacByPlayer) return; if (!fromAuto && !quiet) E.tacByPlayer = true; const was = E.tactic; E.tactic = t; E.decoyT = 0; tacticTick(0);
-    const bar = $('.exp-tac'); bar.classList.toggle('on', E.team.length > 1); for (const b of bar.querySelectorAll('[data-t]')) { b.classList.toggle('on', b.dataset.t === t); if (b.dataset.t === 'gather') b.style.display = rts.active() ? '' : 'none'; }
+    const bar = $('.exp-tac'); bar.classList.toggle('on', E.team.length > 1); { const tb = ui.querySelector(`.exp-tac [data-t="${t}"] b`); if (tb) $('.hb-tacb span').textContent = tb.textContent; } for (const b of bar.querySelectorAll('[data-t]')) { b.classList.toggle('on', b.dataset.t === t); if (b.dataset.t === 'gather') b.style.display = rts.active() ? '' : 'none'; }
     if (quiet || was === t) return; const T = TACTICS[t];
     if (t === 'flank' && E.decoy) { toast(`🎭 ${E.decoy.name} distracts, the others sneak behind`, 1800); say(E.decoy, 'funny', '😜', `🎭 ${E.decoy.name} will be the decoy. Hits from behind are stronger and crit more!`, { cls: 'combo' }); }
     else toast(`${T.icon} ${T.name}: ${T.tip}`, 1500);
@@ -1053,7 +1131,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
     tacticTick(dt); heavyTick(dt); rts.tick(dt); squads.tick(dt);
     if (HB) { const L = lead(), p = HOUSE.toLocal(L.pos.x, L.pos.z), under = !L.lvl && p.x > -6.2 && p.x < 6.2 && p.z > -4.6 && p.z < 4.8;
-      HB.upper.visible = !under; HB.roof.visible = !under && !(L.lvl && HL.inRoom(L.pos.x, L.pos.z)); for (const n of HB.glow) if (n.material.emissiveIntensity != null) n.material.emissiveIntensity = 1.9 + Math.sin(E.t * 2.3) * 0.35; }
+      const inRoom = !!(L.lvl && HL.inRoom(L.pos.x, L.pos.z)); E.inHouse = under ? 'under' : inRoom ? 'room' : ''; HB.upper.visible = !under; HB.roof.visible = !under && !inRoom; for (const n of HB.glow) if (n.material.emissiveIntensity != null) n.material.emissiveIntensity = 1.9 + Math.sin(E.t * 2.3) * 0.35; }
     // companions
     for (const m of alive()) if (m !== L) companion(m, dt);
     for (const m of E.team) { if (m.out) { m.outT = (m.outT || 0) + dt; m.holder.position.set(m.pos.x, m.pos.y + m.outT * m.outT * 3, m.pos.z); if (m.outT > 3) m.holder.visible = false; continue; }
@@ -1114,7 +1192,9 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (camMode === 'follow') { camPos.set(L.pos.x, L.pos.y + up, L.pos.z + back); camLook.set(L.pos.x, L.pos.y + 0.8, L.pos.z - 2.5); }
     else if (camMode === 'top') { camPos.set(L.pos.x, L.pos.y + 17, L.pos.z + 0.6); camLook.set(L.pos.x, L.pos.y, L.pos.z); }
     else { const a = camYaw + V.ang; camPos.set(L.pos.x + Math.sin(a) * V.dist, L.pos.y + V.h, L.pos.z + Math.cos(a) * V.dist); camLook.set(L.pos.x + Math.sin(camYaw) * V.ahead, L.pos.y + V.look, L.pos.z + Math.cos(camYaw) * V.ahead); }
-    if (HOUSE && camMode !== 'follow' && camMode !== 'top') { const q = HOUSE.toLocal(camPos.x, camPos.z); if (q.x > -7 && q.x < 7 && q.z > -5.2 && q.z < 5.4 && camPos.y < HOUSE.y0 + 6) camPos.y = HOUSE.y0 + 6; }   // never inside the house walls
+    if (E.inHouse && camMode !== 'top') {   // inside the Blue House: the roof (or the floor above) lifts off and the camera looks down into the room, close and steep
+      const a = Math.atan2(camPos.x - L.pos.x, camPos.z - L.pos.z), hz = E.inHouse === 'under' ? 7.4 : 8; camPos.set(L.pos.x + Math.sin(a) * 3.4, L.pos.y + hz, L.pos.z + Math.cos(a) * 3.4); camLook.set(L.pos.x, L.pos.y + 0.4, L.pos.z); }
+    else if (HOUSE && camMode !== 'follow' && camMode !== 'top') { const q = HOUSE.toLocal(camPos.x, camPos.z); if (q.x > -7 && q.x < 7 && q.z > -5.2 && q.z < 5.4 && camPos.y < HOUSE.y0 + 6) camPos.y = HOUSE.y0 + 6; }   // never inside the house walls
     if (window.__expCamFix) { const f = window.__expCamFix; camPos.set(...f.p); camLook.set(...f.l); }
     camera.position.lerp(camPos, 1 - Math.exp(-dt * 5)); camera.lookAt(camLook);
     E.sun.position.set(L.pos.x - 8, L.pos.y + 16, L.pos.z + 6); E.sun.target.position.copy(L.pos);
@@ -1308,10 +1388,13 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, LEN, lead: () => lead(), alive: () => alive(),
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : null, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
-  function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead();
-    teamEl.innerHTML = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
-      return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}"><div class="nm"><span>${m.emoT > 0 && m.emo ? m.emo : P.emoji} ${esc(m.name)}${E.tactic === 'flank' && E.decoy === m ? ' <b class="tac">🎭 decoy</b>' : ''}</span><span>${m.out ? '💫' : `❤️${Math.round(m.st.health)}`} 🎒${bagUsed(m.st)}/${bagSlots(m.st)}${medFor(m) ? ' 🩹' + bagCount(m.st, 'med', 'balm') : ''}</span></div>
-        <div class="exp-bar"><i style="width:${m.out ? 0 : m.st.health / mh * 100}%;background:#34d399"></i></div><div class="exp-bar thin"><i style="width:${m.st.energy}%;background:#a78bfa"></i></div></div>`; }).join('');
+  function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead(); { const hh = $('.hb-top').offsetHeight; if (hh && hh !== ui._hbh) { ui._hbh = hh; ui.style.setProperty('--hbh', hh + 'px'); } }
+    { const html = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
+      return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}" title="${esc(m.name)}: ❤️${Math.round(m.st.health)} · 🎒${bagUsed(m.st)}/${bagSlots(m.st)}"><div class="pf">${m.out ? '💫' : m.emoT > 0 && m.emo ? m.emo : P.emoji}</div><div class="pn">${esc(m.name)}${E.tactic === 'flank' && E.decoy === m ? ' 🎭' : ''}</div>
+        <div class="exp-bar"><i style="width:${m.out ? 0 : m.st.health / mh * 100}%;background:#7ed957"></i></div></div>`; }).join('');
+      if (html !== teamEl._h) { teamEl._h = html; teamEl.innerHTML = html; } }
+    { const mh = maxHealth(L.st); $('.hb-nm').textContent = `${persLabel(L.st).emoji} ${L.name}`; { const xb = $('.hb-st:last-child b'); const t = 'L' + L.st.level; if (xb.textContent !== t) xb.textContent = t; } $('.hb-st .hp').style.width = Math.max(0, L.st.health / mh * 100) + '%'; $('.hb-st .sp').style.width = Math.max(0, Math.min(100, L.st.energy)) + '%'; $('.hb-st .xp').style.width = Math.min(100, (L.st.exp || 0) / (L.st.level * 50) * 100) + '%';
+      const its = L.st.bag.items.slice(0, 8), slots = Math.min(8, Math.max(4, bagSlots(L.st))); let bh = ''; for (let k = 0; k < slots; k++) { const it = its[k]; bh += it ? `<i>${itemIcon(it)}${it.n > 1 ? `<em>${it.n}</em>` : ''}</i>` : '<i></i>'; } const bg = $('.hb-bag'); if (bg._h !== bh) { bg._h = bh; bg.innerHTML = bh; } }
     atkBtn.querySelector('.cd').style.height = (L.atkCd / 0.85 * 100) + '%';
     const dl = Math.round(Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z)), Q = questState();
     $('.exp-dir').textContent = E.near ? '☁️ At the Cloud Lift' : `☁️ Lift ${dl} m${Q.active ? ` · 📜 ${E.R.npc.quest.icon} ${Q.have}/${Q.need}` : ''}${E.chest && E.chest.open ? '' : ' · 💎 chest by the cave'}${L.st.energy < 5 ? ' · 😴 tired' : ''}`; }

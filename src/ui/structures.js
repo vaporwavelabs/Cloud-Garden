@@ -152,7 +152,20 @@ function build(o, toWorld, toLocal, y0) {
   const roof = new THREE.Group(); up.add(roof);
   { const rt = yb + UH; box(10.9, 0.18, 2.9, M.trim, 0, rt + 0.09, -2.75, roof); box(6.4, 0.18, 2.8, M.trim, -2.3, rt + 0.09, -0.05, roof);
     box(11.2, 0.1, 3.2, M.edge, 0, rt + 0.22, -2.75, roof); box(6.7, 0.1, 3.0, M.edge, -2.3, rt + 0.22, -0.05, roof);
-    box(3.6, 0.5, 2.0, M.wall, -2.6, rt + 0.45, -2.6, roof); box(3.9, 0.12, 2.3, M.trim, -2.6, rt + 0.74, -2.6, roof); box(1.0, 0.35, 0.8, M.metal, -1.4, rt + 0.95, -2.6, roof); }
+    // pitched slate roofs (hip roofs) over both wings of the L, meeting in a valley; a chimney on the back wing
+    const slate = new THREE.MeshStandardMaterial({ color: 0x3f4f6e, roughness: 0.85, flatShading: true, side: THREE.DoubleSide });
+    const hip = (x0, x1, z0, z1, y, ov = 0.35) => { x0 -= ov; x1 += ov; z0 -= ov; z1 += ov; const w = x1 - x0, d = z1 - z0, h = Math.min(w, d) * 0.42, xc = (x0 + x1) / 2, zc = (z0 + z1) / 2; let r0, r1;
+      if (w >= d) { r0 = [x0 + d / 2, y + h, zc]; r1 = [x1 - d / 2, y + h, zc]; } else { r0 = [xc, y + h, z0 + w / 2]; r1 = [xc, y + h, z1 - w / 2]; }
+      const A = [x0, y, z0], B = [x1, y, z0], C = [x1, y, z1], D = [x0, y, z1], v = [];
+      const tri = (p, q, r) => v.push(...p, ...q, ...r);
+      if (w >= d) { tri(D, C, r1); tri(D, r1, r0); tri(B, A, r0); tri(B, r0, r1); tri(A, D, r0); tri(C, B, r1); }
+      else { tri(A, D, r1); tri(A, r1, r0); tri(C, B, r0); tri(C, r0, r1); tri(B, A, r0); tri(D, C, r1); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, slate); m.castShadow = true; m.receiveShadow = true; roof.add(m);
+      // ridge cap
+      const rl = Math.hypot(r1[0] - r0[0], r1[2] - r0[2]); if (rl > 0.05) { const cap = box(w >= d ? rl + 0.2 : 0.16, 0.1, w >= d ? 0.16 : rl + 0.2, M.trim, (r0[0] + r1[0]) / 2, y + h + 0.02, (r0[2] + r1[2]) / 2, roof); cap.castShadow = false; } };
+    hip(-5.4, 5.4, -4.1, -1.4, rt + 0.27); hip(-5.4, 0.8, -1.4, 1.3, rt + 0.27);
+    box(0.6, 1.5, 0.6, M.wall, 3.4, rt + 1.2, -3.0, roof); box(0.75, 0.12, 0.75, M.trim, 3.4, rt + 1.98, -3.0, roof); }
   // floor inside the upper room (so the room isn't hollow from above when the roof hides)
   // lamps: bracket, glowing globe, a halo sprite
   const halo = new THREE.SpriteMaterial({ map: canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(160,220,255,.95)'); gr.addColorStop(1, 'rgba(60,140,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
