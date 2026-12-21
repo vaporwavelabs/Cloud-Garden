@@ -17,7 +17,9 @@ import { SEEDS, seedMesh, animateSeed } from './rts.js';
 export const SQUAD_MAX = 10;
 const LV_XP = [0, 20, 55, 105, 170];          // xp needed for Lv 1..5
 const REGROW = 14;                             // seconds until a fallen soldier regrows
-const SQ_ORDERS = { follow: { icon: '🐾', name: 'Follow' }, hold: { icon: '🛡️', name: 'Hold' }, attack: { icon: '⚔️', name: 'Attack' }, recon: { icon: '🔭', name: 'Recon' } };
+// the labels on the orders tab (Thalrex's mockup): Attack, Defend (hold a spot), Heal (fall back and mend), Explore (scout the fog), Support (stay with the Sprout)
+const SQ_ORDERS = { attack: { icon: '⚔️', name: 'Attack' }, hold: { icon: '🛡️', name: 'Defend' }, heal: { icon: '💚', name: 'Heal' }, recon: { icon: '🔭', name: 'Explore' }, follow: { icon: '🐾', name: 'Support' } };
+const ON_MISSION = (u) => !u.dead && (u.order === 'attack' || u.order === 'hold' || u.order === 'recon');
 const CACHES = { seeds: { icon: '🌰', name: 'Seed cache', col: '#c9a76a', desc: 'regrows every fallen soldier' }, dew: { icon: '💧', name: 'Dew pool', col: '#7fd3ff', desc: 'heals the squad' }, coins: { icon: '🪙', name: 'Coin stash', col: '#ffd24d', desc: '+25 coins' } };
 const CMD_COL = ['#7fd3ff', '#ff9ec7', '#c6f27a'];
 
@@ -58,6 +60,21 @@ const CSS = `
 #exp .sq-veil{position:absolute;inset:0;background:rgba(10,8,20,.45);display:none;pointer-events:auto;z-index:8}#exp .sq-veil.on{display:block}
 #exp .sq-map-tip{display:none!important}#exp .sq-map-tip.show{display:block!important;left:50%;right:auto;transform:translateX(-50%);top:calc(50% + min(35vh,300px) + 6px);width:auto;z-index:9;font-size:12px;padding:4px 10px}
 #exp .sq-dev{font:inherit;font-weight:900;font-size:11px;border:2px dashed #b89cff;border-radius:12px;padding:4px 8px;background:rgba(255,255,255,.78);color:#5b3fa0;cursor:pointer}
+#exp .sq-cols{display:flex;gap:8px}
+#exp .sq-col{display:flex;flex-direction:column;gap:3px;align-items:center}
+#exp .sq-col+.sq-col{border-left:1.5px solid rgba(255,255,255,.14);padding-left:8px}
+#exp .sq-col .hb-rt{justify-content:center;white-space:nowrap}
+#exp .sq-hd{font:inherit;font-size:8.5px;font-weight:900;letter-spacing:.06em;color:#fff;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.22);border-radius:7px;padding:3px 6px;cursor:pointer;opacity:1}
+#exp .sq-hd.on{background:linear-gradient(135deg,#84cc16,#0ea5e9)}
+#exp .sq-col .sq-grid{grid-template-columns:repeat(3,25px);min-height:27px;align-content:start}
+#exp .sq-col .sq-grid em{grid-column:1/-1;font-style:normal;font-size:9px;opacity:.5;text-align:center;line-height:27px}
+#exp .hb-roster .sq-chip{width:25px;height:27px}
+#exp .hb-roster .sq-chip.o-attack{border-color:#f59e0b}#exp .hb-roster .sq-chip.o-hold{border-color:#a78bfa}#exp .hb-roster .sq-chip.o-recon{border-color:#38bdf8}#exp .hb-roster .sq-chip.o-heal{border-color:#4ade80}
+#exp .hb-roster .sq-orders{position:absolute;right:-1.5px;top:calc(100% - 2px);z-index:5;padding:5px 6px 6px;gap:4px;border-radius:0 0 14px 14px;background:var(--hb);border:1.5px solid var(--hbl);border-top:0;box-shadow:0 8px 14px rgba(10,8,20,.3)}
+#exp .hb-roster .sq-orders .sq-ord,#exp .hb-roster .sq-orders .sq-more{width:46px;height:40px;min-width:0;padding:0;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1.5px solid rgba(255,255,255,.28);background:rgba(255,255,255,.1);color:#fff}
+#exp .hb-roster .sq-orders b{font-size:15px;line-height:1}#exp .hb-roster .sq-orders small{font-size:8.5px;font-weight:900;line-height:1}
+#exp .hb-roster .sq-orders .sq-more b{font-size:12px}
+#exp .hb-roster .sq-groups{top:calc(100% + 52px)}
 `;
 
 /** api: the Lowlands' shared helpers (same shape as the camp's) plus coins(m, n). */
@@ -171,14 +188,15 @@ export function createSquads(api) {
     us.forEach((u, i) => { u.order = k; u.goal = p ? { x: p.x, z: p.z, i, n: us.length } : null; u.reconGoal = null; });
     Q.lastOrder = k;
     const who = us.length === 1 ? us[0].name : `${us.length} soldiers`;
-    api.toast(`${SQ_ORDERS[k].icon} ${who}: ${k === 'follow' ? 'follow their Sprout' : k === 'hold' ? 'hold this spot' : k === 'attack' ? (p ? 'attack!' : 'no camp found yet: send Recon') : 'scout the fog'}`, 1500);
+    api.toast(`${SQ_ORDERS[k].icon} ${who}: ${k === 'follow' ? 'support their Sprout' : k === 'heal' ? 'fall back and heal' : k === 'hold' ? 'defend this spot' : k === 'attack' ? (p ? 'attack!' : 'no camp found yet: send them to Explore') : 'explore the fog'}`, 1500);
     if (k === 'attack' && !p) us.forEach((u) => { u.order = 'recon'; });
     sync(true);
   }
   function nextCamp(p) { let best = null; for (const n of Q.nests) { if (n.dead || !n.seen) continue; const d = Math.hypot(n.x - p.x, n.z - p.z); if (!best || d < best.d) best = { n, d }; } return best && { x: best.n.x, z: best.n.z }; }
   function pickGroup(g) {
     const L = api.lead(), units = squadOf(L).units;
-    let pick = g === 'all' ? units : g === 'sprig' || g === 'pod' ? units.filter((u) => u.type === g) : (Q.groups[g] || []).filter((u) => units.includes(u));
+    let pick = g === 'mission' ? units.filter(ON_MISSION) : g === 'standby' ? units.filter((u) => !ON_MISSION(u)) : g === 'all' ? units : g === 'sprig' || g === 'pod' ? units.filter((u) => u.type === g) : (Q.groups[g] || []).filter((u) => units.includes(u));
+    if ((g === 'mission' || g === 'standby') && !pick.filter((u) => !u.dead).length) { api.toast(g === 'mission' ? 'No soldiers on a mission' : 'No soldiers standing by', 1100); return; }
     Q.sel = new Set(pick.filter((u) => !u.dead).length ? pick : units); Q.selName = g; sync(true);
   }
   function saveGroup(g) { Q.groups[g] = pickedUnits(); api.toast(`📌 Group ${g} saved: ${Q.groups[g].length} soldiers`, 1300); sync(true); }
@@ -208,22 +226,23 @@ export function createSquads(api) {
   });
   function chipHtml(u) {
     const pick = Q.sel.has(u) && !u.dead;
-    return `<button type="button" class="sq-chip${pick ? ' sel' : ''}${u.dead ? ' dead' : ''}" data-u="${u.slot}" title="${u.name}"><b>${u.T.icon}</b><small>${u.dead ? `⏳${Math.ceil(u.regrow)}` : `Lv${u.lv}`}</small><i style="transform:scaleX(${u.dead ? 0 : Math.max(0, u.hp / u.max).toFixed(2)})"></i></button>`;
+    return `<button type="button" class="sq-chip${pick ? ' sel' : ''}${u.dead ? ' dead' : ''} o-${u.order}" data-u="${u.slot}" title="${u.name}"><b>${u.T.icon}</b><small>${u.dead ? `⏳${Math.ceil(u.regrow)}` : `Lv${u.lv}`}</small><i style="transform:scaleX(${u.dead ? 0 : Math.max(0, u.hp / u.max).toFixed(2)})"></i></button>`;
   }
   function sync(force) {
     const on = !!Q; api.ui.classList.toggle('sq-on', on); bar.classList.toggle('on', on); map.classList.toggle('on', on); tip.classList.toggle('on', on);
     if (!on) return;
     const L = api.lead(), sq = squadOf(L); if (!sq) return;
     const picked = pickedUnits().filter((u) => u.sq === sq).length;
-    const html = `<div class="sq-grid">${sq.units.map(chipHtml).join('')}</div>
-      <div class="sq-row">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord" data-o="${k}" title="${SQ_ORDERS[k].name}"><b>${SQ_ORDERS[k].icon}</b></button>`).join('')}<button type="button" class="sq-grp sq-more${bar.classList.contains('more') ? ' on' : ''}" data-m="1" title="Groups">✔${picked}</button></div>
+    const out = sq.units.filter(ON_MISSION), home = sq.units.filter((u) => !ON_MISSION(u)), po = pickedUnits().filter((u) => u.sq === sq), ord = po.length && po.every((u) => u.order === po[0].order) ? po[0].order : '';
+    const html = `<div class="sq-cols"><div class="sq-col"><button type="button" class="hb-rt sq-hd${Q.selName === 'mission' ? ' on' : ''}" data-g="mission" title="Pick everyone on a mission">ON MISSION ${out.length}</button><div class="sq-grid">${out.map(chipHtml).join('') || '<em>none</em>'}</div></div><div class="sq-col"><button type="button" class="hb-rt sq-hd${Q.selName === 'standby' ? ' on' : ''}" data-g="standby" title="Pick everyone standing by">STAND BY ${home.length}</button><div class="sq-grid">${home.map(chipHtml).join('') || '<em>none</em>'}</div></div></div>
+      <div class="sq-row sq-orders">${Object.keys(SQ_ORDERS).map((k) => `<button type="button" class="sq-ord${ord === k ? ' on' : ''}" data-o="${k}" title="${SQ_ORDERS[k].name}"><b>${SQ_ORDERS[k].icon}</b><small>${SQ_ORDERS[k].name}</small></button>`).join('')}<button type="button" class="sq-grp sq-more${bar.classList.contains('more') ? ' on' : ''}" data-m="1" title="Groups"><b>✔${picked}</b><small>Group</small></button></div>
       <div class="sq-row sq-groups"><button type="button" class="sq-grp${Q.selName === 'all' ? ' on' : ''}" data-g="all">All ${sq.units.length}</button><button type="button" class="sq-grp${Q.selName === 'sprig' ? ' on' : ''}" data-g="sprig">🌿</button><button type="button" class="sq-grp${Q.selName === 'pod' ? ' on' : ''}" data-g="pod">🫛</button>
         ${['A', 'B'].map((g) => `<button type="button" class="sq-grp${Q.groups[g] ? ' set' : ''}${Q.selName === g ? ' on' : ''}" data-g="${g}" title="Tap to pick, hold to save">${g}${Q.groups[g] ? '·' + Q.groups[g].length : '+'}</button>`).join('')}
         <button type="button" class="sq-dev" data-d="-1">−</button><button type="button" class="sq-dev" data-d="1">+🌱</button></div>`;
     // rebuild only when buttons change; health bars and regrow timers update in place, so taps never land on a replaced button
     const sig = html.replace(/transform:scaleX\([^)]*\)/g, '').replace(/⏳\d+/g, '⏳');
     if (sig !== bar._sig) { bar._sig = sig; bar.innerHTML = html; }
-    else sq.units.forEach((u, i) => { const c = bar.querySelector(`[data-u="${i}"]`); if (!c) return; const bar2 = c.querySelector('i'), sm = c.querySelector('small');
+    else sq.units.forEach((u, i) => { const c = bar.querySelector(`[data-u="${u.slot}"]`); if (!c) return; const bar2 = c.querySelector('i'), sm = c.querySelector('small');
       const sc = `scaleX(${u.dead ? 0 : Math.max(0, u.hp / u.max).toFixed(2)})`; if (bar2.style.transform !== sc) bar2.style.transform = sc; if (u.dead) { const t = `⏳${Math.ceil(u.regrow)}`; if (sm.textContent !== t) sm.textContent = t; } });
   }
   const LEN0 = () => api.LEN;
@@ -295,7 +314,7 @@ export function createSquads(api) {
       if (!u.reconGoal || seenAt(u.reconGoal.x, u.reconGoal.z) || u.t > (u.reconT || 0)) { u.reconGoal = reconGoal(u); u.reconT = u.t + 8; if (!u.reconGoal) { u.order = 'follow'; api.feed(`🔭 ${u.name}: the whole map is uncovered`); return; } }
       steer(u, u.reconGoal.x, u.reconGoal.z, dt, 0.5, u.T.speed * 1.25); return; }
     const anchor = u.order === 'hold' || u.order === 'attack' ? u.goal : null;
-    const aggro = u.order === 'hold' ? 5 : u.order === 'attack' ? 7 : 5.5;
+    const aggro = u.order === 'hold' ? 5 : u.order === 'attack' ? 7 : u.order === 'heal' ? 0 : 5.5;
     let f = nearFoe(anchor && u.order === 'hold' ? anchor : u.pos, aggro) || nearFoe(u.pos, u.type === 'pod' ? u.T.range : 2.2);
     if (f && u.order === 'follow' && Math.hypot(f.obj.position.x - m.pos.x, f.obj.position.z - m.pos.z) > 9) f = null;   // followers don't run off
     if (f) { const fp = f.obj.position, d = Math.hypot(fp.x - u.pos.x, fp.z - u.pos.z); if (d > u.T.range + f.r * 0.6) steer(u, fp.x, fp.z, dt, 0.2); else { steer(u, u.pos.x, u.pos.z, dt); u.heading = Math.atan2(fp.x - u.pos.x, fp.z - u.pos.z); strike(u, f); } return; }
@@ -341,7 +360,8 @@ export function createSquads(api) {
       const ud = u.obj.userData, bd = ud.body; bd.position.y += (0.3 - bd.position.y) * Math.min(1, dt * 10); u.flash = Math.max(0, u.flash - dt); bd.material.emissive && bd.material.emissive.set(u.flash > 0 ? '#ff6a6a' : '#000000');
       const picked = Q.sel.has(u); ud.ring.material.color.set(picked ? '#ffffff' : sq.col); ud.ring.material.opacity = picked ? 0.6 + Math.sin(Q.t * 6) * 0.3 : 0.55;
       if (ud.star.visible) ud.star.rotation.y += dt * 3; animateSeed(u, dt);
-      if (!foeNear8(u)) u.hp = Math.min(u.max, u.hp + dt * 1.5); } }
+      if (u.order === 'heal') { u.hp = Math.min(u.max, u.hp + dt * (foeNear8(u) ? 3 : 7)); if (u.hp >= u.max) { u.order = 'follow'; api.feed(`💚 ${u.name} is healed and back in support`, 'grow'); sync(true); } }
+      else if (!foeNear8(u)) u.hp = Math.min(u.max, u.hp + dt * 1.5); } }
     // shots
     for (let i = Q.shots.length - 1; i >= 0; i--) { const s = Q.shots[i]; s.t += dt; const k = Math.min(1, s.t / s.life); s.m.position.set(s.x0 + (s.tx - s.x0) * k, s.y0 + (s.ty - s.y0) * k + Math.sin(k * Math.PI) * 0.8, s.z0 + (s.tz - s.z0) * k);
       if (k >= 1) { api.scene().remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); Q.shots.splice(i, 1); try { s.onHit(); } catch (e) {} } }
@@ -376,7 +396,9 @@ export function createSquads(api) {
   }
   function finish() { if (!Q) return; for (const u of allUnits()) api.scene().remove(u.obj); Q = null; sync(); }
 
-  return { setup, tick, targetFor, hurtUnit, finish, active: () => !!Q,
+  /** heal every living soldier by a share of its health (the Healing Bloom summon); returns how many */
+  function healAll(frac) { if (!Q) return 0; let n = 0; for (const sq of Q.squads.values()) for (const u of sq.units) if (!u.dead) { u.hp = Math.min(u.max, u.hp + u.max * frac); n++; } return n; }
+  return { setup, tick, targetFor, hurtUnit, finish, healAll, active: () => !!Q,
     state: () => Q && { squads: [...Q.squads.values()].map((sq) => ({ who: sq.m.name, size: sq.size, units: sq.units.map((u) => ({ type: u.type, lv: u.lv, xp: u.xp, hp: Math.round(u.hp), dead: u.dead, order: u.order, x: +u.pos.x.toFixed(1), z: +u.pos.z.toFixed(1) })) })),
       picked: pickedUnits().length, seen: +(Q.fog.reduce((a, b) => a + b, 0) / Q.fog.length).toFixed(3), nests: Q.nests.map((n) => ({ seen: !!n.seen, dead: n.dead, hp: Math.round(n.hp), guards: n.guards.filter((f) => !f.dead).length, x: +n.x.toFixed(1), z: +n.z.toFixed(1) })), caches: Q.caches.map((c) => ({ kind: c.kind, seen: !!c.seen, taken: c.taken })), fallen: Q.fallen || 0 },
     _Q: () => Q, order, pickGroup, saveGroup, toggleUnit, resize, revealAll: () => { if (Q) { Q.fog.fill(1); vision(); } }, fall: (u) => fall(u) };
