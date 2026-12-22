@@ -19,7 +19,7 @@ export const SQUAD_MAX = 10;
 const LV_XP = [0, 20, 55, 105, 170];          // xp needed for Lv 1..5
 const REGROW = 14;                             // seconds until a fallen soldier regrows
 // the labels on the orders tab (Thalrex's mockup): Attack, Defend (hold a spot), Heal (fall back and mend), Explore (scout the fog), Support (stay with the Sprout)
-const SQ_ORDERS = { attack: { icon: '⚔️', name: 'Attack' }, hold: { icon: '🛡️', name: 'Defend' }, heal: { icon: '💚', name: 'Heal' }, recon: { icon: '🔭', name: 'Explore' }, follow: { icon: '🐾', name: 'Support' } };
+const SQ_ORDERS = { attack: { icon: '⚔️', name: 'Attack' }, hold: { icon: '🛡️', name: 'Defend' }, heal: { icon: '💚', name: 'Heal' }, recon: { icon: '🔭', name: 'Explore' }, follow: { icon: '🐾', name: 'Support' }, hide: { icon: '🕳️', name: 'Hide' } };
 const ON_MISSION = (u) => !u.dead && (u.order === 'attack' || u.order === 'hold' || u.order === 'recon');
 const CACHES = { seeds: { icon: '🌰', name: 'Seed cache', col: '#c9a76a', desc: 'regrows every fallen soldier' }, dew: { icon: '💧', name: 'Dew pool', col: '#7fd3ff', desc: 'heals the squad' }, coins: { icon: '🪙', name: 'Coin stash', col: '#ffd24d', desc: '+25 coins' } };
 const CMD_COL = ['#7fd3ff', '#ff9ec7', '#c6f27a'];
@@ -107,6 +107,7 @@ export function createSquads(api) {
   let Q = null;   // the live battle state for this trip
 
   // ------------------------------------------------------------------ fog grid
+  let BC = null, BN = null;   // where Stripe Jaw lives on this map (home, leash, roam, avoid), and its own path-finder in the hall
   let X0 = -30, X1 = 30, Z0 = 8, WD = null; const CELL = 2;   // WD: the island world (free roam), when the map has one
   const gx = (x) => Math.floor((x - X0) / CELL), gz = (z) => Math.floor((Z0 - z) / CELL);
   function reveal(x, z, r) {
@@ -170,7 +171,8 @@ export function createSquads(api) {
         if (WD.townRoads) { wg.strokeStyle = 'rgba(150,150,164,.95)'; wg.lineWidth = 5; wg.beginPath(); for (const [ax, az, bx, bz] of WD.townRoads) { const [x0, y0] = WP(ax, az), [x1, y1] = WP(bx, bz); wg.moveTo(x0, y0); wg.lineTo(x1, y1); } wg.stroke(); }
         Q.worldImg = wc; Q.worldS = S; } }
     // the boss prototype: Stripe Jaw roams the east meadow of the Village Green
-    if (WD) { const model = createStripeJaw(), [bx, bz] = BOSS.home; model.obj.position.set(bx, api.height(bx, bz), bz); model.obj.scale.setScalar(BOSS.scale); model.obj.visible = false; scene.add(model.obj);
+    BC = WD ? BOSS : (api.grid && api.grid() && api.grid().boss) || null; BN = (api.bossNav && api.bossNav()) || null;
+    if (BC) { const model = createStripeJaw(), [bx, bz] = BC.home; model.obj.position.set(bx, api.height(bx, bz), bz); model.obj.scale.setScalar(BOSS.scale); model.obj.visible = false; scene.add(model.obj);
       const bc = document.createElement('canvas'); bc.width = 256; bc.height = 64; const bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(bc), depthTest: false, transparent: true, fog: false })); bar.scale.set(4.2, 1.05, 1); bar.position.y = 6.0; bar.renderOrder = 5; model.obj.add(bar);
       Q.boss = { model, obj: model.obj, bar, bc, x: bx, z: bz, heading: 0, hp: BOSS.hp, max: BOSS.hp, mode: 'roam', mt: 0, cd: 2, t: 0, atk: 0, eaten: 0, belly: [], escaped: 0, lost: 0, lastHit: -99, pause: 2, goal: null, seen: false, dead: false, barKey: '' }; }
     // three Seed Rot camps off the path, deeper = bigger
@@ -222,7 +224,7 @@ export function createSquads(api) {
     us.forEach((u, i) => { u.order = k; u.goal = p ? { x: p.x, z: p.z, i, n: us.length } : null; u.reconGoal = null; });
     Q.lastOrder = k;
     const who = us.length === 1 ? us[0].name : `${us.length} soldiers`;
-    api.toast(`${SQ_ORDERS[k].icon} ${who}: ${k === 'follow' ? 'support their Sprout' : k === 'heal' ? 'fall back and heal' : k === 'hold' ? 'defend this spot' : k === 'attack' ? (p ? 'attack!' : 'no camp found yet: send them to Explore') : 'explore the fog'}`, 1500);
+    api.toast(`${SQ_ORDERS[k].icon} ${who}: ${k === 'follow' ? 'support their Sprout' : k === 'heal' ? 'fall back and heal' : k === 'hold' ? 'defend this spot' : k === 'attack' ? (p ? 'attack!' : 'no camp found yet: send them to Explore') : k === 'hide' ? 'dig in and hide' : 'explore the fog'}`, 1500);
     if (k === 'attack' && !p) us.forEach((u) => { u.order = 'recon'; });
     sync(true);
   }
@@ -362,14 +364,14 @@ export function createSquads(api) {
     if (B.mode === 'bite') { B.mt += dt; const p = B.mt / 1.05; if (p >= 0.6 && !B.struck) { B.struck = true; bossBite(B); } if (p >= 1 && !B.eat) { B.mode = 'roam'; } B.model.animate(dt, 'bite', Math.min(1, p)); }
     else if (B.mode === 'gulp') { B.mt += dt; B.model.animate(dt, 'gulp', Math.min(1, B.mt / 0.9)); if (B.mt >= 0.9) B.mode = 'roam'; }
     else { // roam, or chase whoever is nearest
-      let tg = null, td = BOSS.sense; const home = Math.hypot(B.x - BOSS.home[0], B.z - BOSS.home[1]);
-      if (home < BOSS.leash) { for (const u of live()) { if (u.eaten) continue; const d = Math.hypot(u.pos.x - B.x, u.pos.z - B.z); if (d < td) { td = d; tg = u; } } for (const m of api.alive()) { const d = Math.hypot(m.pos.x - B.x, m.pos.z - B.z); if (d < td - 1) { td = d; tg = m; } } }
+      let tg = null, td = BOSS.sense; const home = Math.hypot(B.x - BC.home[0], B.z - BC.home[1]);
+      if (home < BC.leash) { for (const u of live()) { if (!bossCan(B, u)) continue; const d = Math.hypot(u.pos.x - B.x, u.pos.z - B.z); if (d < td) { td = d; tg = u; } } for (const m of api.alive()) { if (BN && !BN.reach(m.pos.x, m.pos.z, B.x, B.z)) continue; const d = Math.hypot(m.pos.x - B.x, m.pos.z - B.z); if (d < td - 1) { td = d; tg = m; } } }
       let gx = null, gz = 0, sp = BOSS.walk;
       if (tg) { gx = tg.pos.x; gz = tg.pos.z; sp = BOSS.run; B.goal = null; if (td - BOSS.r < 1.5 && B.cd <= 0) { B.mode = 'bite'; B.mt = 0; B.struck = false; bossSnd('roar'); B.cd = BOSS.biteCd; B.heading = Math.atan2(gx - B.x, gz - B.z); gx = null; } else if (td - BOSS.r < 1.0) gx = null; }
-      else { B.pause -= dt; if (!B.goal && B.pause <= 0) { for (let k = 0; k < 8; k++) { const a = Math.random() * 6.283, r = 2 + Math.random() * BOSS.roam, x = BOSS.home[0] + Math.cos(a) * r, z = BOSS.home[1] + Math.sin(a) * r; if (WD.walkable(x, z, 2.5)) { B.goal = { x, z }; break; } } }
+      else { B.pause -= dt; if (!B.goal && B.pause <= 0) { for (let k = 0; k < 8; k++) { const a = Math.random() * 6.283, r = 2 + Math.random() * BC.roam, x = BC.home[0] + Math.cos(a) * r, z = BC.home[1] + Math.sin(a) * r; if (BN ? !BN.blockedAt(x, z) && BN.reach(x, z, B.x, B.z) : WD.walkable(x, z, 2.5)) { B.goal = { x, z }; break; } } }
         if (B.goal) { gx = B.goal.x; gz = B.goal.z; if (Math.hypot(gx - B.x, gz - B.z) < 0.8) { B.goal = null; B.pause = 2 + Math.random() * 3; gx = null; } } }
-      if (gx != null && B.mode !== 'bite') { const dx = gx - B.x, dz = gz - B.z, d = Math.hypot(dx, dz) || 1, want = Math.atan2(dx, dz); let da = want - B.heading; while (da > Math.PI) da -= 6.2832; while (da < -Math.PI) da += 6.2832; B.heading += da * Math.min(1, dt * 3);
-        const q = WD.step(B.x, B.z, B.x + Math.sin(B.heading) * sp * dt, B.z + Math.cos(B.heading) * sp * dt); for (const [ax, az, ar] of BOSS.avoid) { const ex = q.x - ax, ez = q.z - az, ed = Math.hypot(ex, ez); if (ed < ar && ed > 1e-3) { q.x = ax + ex / ed * ar; q.z = az + ez / ed * ar; } } moving = Math.hypot(q.x - B.x, q.z - B.z) / Math.max(dt, 1e-4); B.x = q.x; B.z = q.z; if (moving > 0.3) { B.stepT = (B.stepT || 0) - dt * (sp > BOSS.walk ? 1.6 : 1); if (B.stepT <= 0) { B.stepT = 0.65; bossSnd('step'); } } if (moving < 0.2 && !tg) { B.goal = null; B.pause = 1; } }
+      if (gx != null && B.mode !== 'bite') { if (BN) { const w = BN.navStep(B, gx, gz); if (w) { gx = w.x; gz = w.z; } } const dx = gx - B.x, dz = gz - B.z, d = Math.hypot(dx, dz) || 1, want = Math.atan2(dx, dz); let da = want - B.heading; while (da > Math.PI) da -= 6.2832; while (da < -Math.PI) da += 6.2832; B.heading += da * Math.min(1, dt * 3);
+        const q = bossStep(B, B.x + Math.sin(B.heading) * sp * dt, B.z + Math.cos(B.heading) * sp * dt); for (const [ax, az, ar] of BC.avoid) { const ex = q.x - ax, ez = q.z - az, ed = Math.hypot(ex, ez); if (ed < ar && ed > 1e-3) { q.x = ax + ex / ed * ar; q.z = az + ez / ed * ar; } } moving = Math.hypot(q.x - B.x, q.z - B.z) / Math.max(dt, 1e-4); B.x = q.x; B.z = q.z; if (moving > 0.3) { B.stepT = (B.stepT || 0) - dt * (sp > BOSS.walk ? 1.6 : 1); if (B.stepT <= 0) { B.stepT = 0.65; bossSnd('step'); } } if (moving < 0.2 && !tg) { B.goal = null; B.pause = 1; } }
       if (B.mode !== 'bite') B.model.animate(dt, moving > 0.25 ? 'walk' : 'idle', 0, sp); }
     o.position.set(B.x, api.height(B.x, B.z) - 0.1, B.z); o.rotation.y = B.heading; B.bar.visible = B.seen; bossBar(B);
   }
@@ -381,11 +383,14 @@ export function createSquads(api) {
       e.c += dt / BOSS.climb * (Q.t - B.lastHit < 1.5 ? 1.8 : 1); u.hp -= u.max * BOSS.digest * dt;
       if (u.hp <= 0) { B.belly.splice(i, 1); u.eaten = false; u.obj.visible = true; u.hp = 0; B.lost++; fall(u, `💀 ${u.name} could not climb out of Stripe Jaw. A new seed regrows in ${REGROW}s`); }
       else if (e.c >= 1) { B.belly.splice(i, 1); spit(B, u); B.escaped++; bossSnd('gulp'); api.feed(`🧗 ${u.name} climbed out of Stripe Jaw!`, 'grow'); api.pop && api.pop(u.pos.x, u.pos.z, 'Escaped!'); } } }
+  // can Stripe Jaw get at this soldier? Not one inside it, dug into the ground, or behind a shut door
+  const bossCan = (B, u) => !u.eaten && !((u.bur || 0) > 0.5) && (!BN || BN.reach(u.pos.x, u.pos.z, B.x, B.z));
+  function bossStep(B, nx, nz) { if (!BN) return WD.step(B.x, B.z, nx, nz); if (!BN.blockedAt(nx, nz)) return { x: nx, z: nz }; if (!BN.blockedAt(nx, B.z)) return { x: nx, z: B.z }; if (!BN.blockedAt(B.x, nz)) return { x: B.x, z: nz }; return { x: B.x, z: B.z }; }
   function bossBite(B) {
     const fx = Math.sin(B.heading), fz = Math.cos(B.heading); let best = null, bd = BOSS.r + 2.4;
-    for (const u of live()) { if (u.eaten) continue; const dx = u.pos.x - B.x, dz = u.pos.z - B.z, d = Math.hypot(dx, dz); if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.3) { bd = d; best = u; } }
+    for (const u of live()) { if (!bossCan(B, u)) continue; const dx = u.pos.x - B.x, dz = u.pos.z - B.z, d = Math.hypot(dx, dz); if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.3) { bd = d; best = u; } }
     if (best) { best.eaten = true; best.vel.set(0, 0, 0); B.eat = { u: best, t: 0, from: best.obj.position.clone() }; api.burst(best.pos.x, api.height(best.pos.x, best.pos.z) + 0.6, best.pos.z, '#ffffff', 8, 2); return; }
-    for (const m of api.alive()) { const dx = m.pos.x - B.x, dz = m.pos.z - B.z, d = Math.hypot(dx, dz); if (d < BOSS.r + 2.2 && (dx * fx + dz * fz) / (d || 1) > 0.2) { api.hurtBy(m, BOSS.dmg, B.x, B.z); break; } }
+    for (const m of api.alive()) { if (BN && !BN.reach(m.pos.x, m.pos.z, B.x, B.z)) continue; const dx = m.pos.x - B.x, dz = m.pos.z - B.z, d = Math.hypot(dx, dz); if (d < BOSS.r + 2.2 && (dx * fx + dz * fz) / (d || 1) > 0.2) { api.hurtBy(m, BOSS.dmg, B.x, B.z); break; } }
   }
   function breakNest(n, u) {
     n.dead = true; const sc = api.scene(); api.burst(n.x, api.height(n.x, n.z) + 1.5, n.z, '#b6ff5c', 30, 4); n.obj.userData.cloud.visible = false; n.obj.userData.glow.visible = false; n.obj.userData.hb.visible = false; n.obj.scale.set(1, 0.4, 1);
@@ -406,6 +411,7 @@ export function createSquads(api) {
   }
   function unitTick(u, dt) {
     const sq = u.sq, m = sq.m; u.cd = Math.max(0, u.cd - dt); u.t += dt;
+    if (u.order === 'hide') { steer(u, u.pos.x, u.pos.z, dt); return; }   // dug in: stays put, does not fight
     if (u.order === 'recon') {
       const f = nearFoe(u.pos, 2.2); if (f) { const fp = f.obj.position; if (Math.hypot(fp.x - u.pos.x, fp.z - u.pos.z) > u.T.range + f.r * 0.6) steer(u, fp.x, fp.z, dt, 0.2); else { u.heading = Math.atan2(fp.x - u.pos.x, fp.z - u.pos.z); strike(u, f); } return; }
       if (!u.reconGoal || seenAt(u.reconGoal.x, u.reconGoal.z) || u.t > (u.reconT || 0)) { u.reconGoal = reconGoal(u); u.reconT = u.t + 8; if (!u.reconGoal) { u.order = 'follow'; api.feed(`🔭 ${u.name}: the whole map is uncovered`); return; } }
@@ -426,13 +432,18 @@ export function createSquads(api) {
     const i = u.slot, back = 1.7 + (i >> 1) * 0.7, lat = (i % 2 ? 1 : -1) * (0.6 + ((i >> 1) % 3) * 0.45), hx = Math.sin(m.heading || 0), hz = Math.cos(m.heading || 0);
     steer(u, m.pos.x - hx * back + hz * lat, m.pos.z - hz * back - hx * lat, dt, 0.4, u.T.speed * 1.2);
   }
+  // a soldier that hides digs into the ground: only a little heap of earth shows where it is
+  let moundGeo = null, moundMat = null;
+  function mound(u, y) { if (!(u.bur > 0)) { if (u.mound) { api.scene().remove(u.mound); u.mound = null; } return; }
+    if (!u.mound) { moundGeo = moundGeo || new THREE.SphereGeometry(0.42, 10, 6, 0, 6.2832, 0, 1.5708); moundMat = moundMat || new THREE.MeshStandardMaterial({ color: '#6b5238', roughness: 1 }); u.mound = new THREE.Mesh(moundGeo, moundMat); u.mound.userData.shared = true; api.scene().add(u.mound); }
+    u.mound.position.set(u.pos.x, y, u.pos.z); u.mound.scale.set(u.bur, 0.38 * u.bur, u.bur); }
   function hurtUnit(u, f) {
     f.cd = 1.2; f.lunge = 0.25; if (u.dead) return; const dmg = f.dmg; u.hp -= dmg; u.flash = 0.25;
     api.dmgPop({ x: u.pos.x, y: api.height(u.pos.x, u.pos.z), z: u.pos.z }, 1.0, Math.round(dmg), 'm');
     if (u.hp <= 0) fall(u);
   }
   function fall(u, msg) {
-    u.dead = true; u.hp = 0; u.regrow = REGROW; Q.fallen = (Q.fallen || 0) + 1; u.obj.visible = false; api.burst(u.pos.x, api.height(u.pos.x, u.pos.z) + 0.4, u.pos.z, '#c9a76a', 10, 2);
+    u.dead = true; u.hp = 0; u.regrow = REGROW; Q.fallen = (Q.fallen || 0) + 1; u.obj.visible = false; u.bur = 0; mound(u, 0); api.burst(u.pos.x, api.height(u.pos.x, u.pos.z) + 0.4, u.pos.z, '#c9a76a', 10, 2);
     api.feed(msg || `🥀 ${u.name} (Lv ${u.lv}) fell. A new seed regrows in ${REGROW}s`);
   }
   function regrow(u, quiet) {
@@ -443,7 +454,7 @@ export function createSquads(api) {
   }
   function targetFor(f, d) {
     if (!Q) return null; let best = null, bd = d; const fp = f.obj.position;
-    for (const u of live()) { const dd = Math.hypot(u.pos.x - fp.x, u.pos.z - fp.z); if (dd < bd && dd < f.sense) { bd = dd; best = u; } }
+    for (const u of live()) { if ((u.bur || 0) > 0.5) continue; const dd = Math.hypot(u.pos.x - fp.x, u.pos.z - fp.z); if (dd < bd && dd < f.sense) { bd = dd; best = u; } }
     return best ? { u: best, d: Math.max(0.01, bd) } : null;
   }
 
@@ -455,7 +466,8 @@ export function createSquads(api) {
       if (WD && u.order === 'follow' && !m.out && Math.hypot(u.pos.x - m.pos.x, u.pos.z - m.pos.z) > 36) { const q = WD.dryNear(m.pos.x + (Math.random() - 0.5) * 3, m.pos.z + 1 + Math.random() * 2); u.pos.x = q.x; u.pos.z = q.z; u.vel.set(0, 0, 0); }   // left far behind in the wide world: hop back to the Sprout
       if (m.out && u.order === 'follow') { u.order = 'hold'; u.goal = { x: u.pos.x, z: u.pos.z, i: 0, n: 1 }; }
       unitTick(u, dt); const y = api.height(u.pos.x, u.pos.z), mv = Math.hypot(u.vel.x, u.vel.z) > 0.3;
-      u.obj.position.set(u.pos.x, y + Math.abs(Math.sin(u.t * (mv ? 10 : 3))) * 0.06, u.pos.z); u.obj.rotation.y = u.heading;
+      u.bur = Math.max(0, Math.min(1, (u.bur || 0) + (u.order === 'hide' ? dt / 0.45 : -dt / 0.3))); mound(u, y);
+      u.obj.position.set(u.pos.x, y + Math.abs(Math.sin(u.t * (mv ? 10 : 3))) * 0.06 * (1 - u.bur) - u.bur * 1.05, u.pos.z); u.obj.rotation.y = u.heading;
       const ud = u.obj.userData, bd = ud.body; bd.position.y += (0.3 - bd.position.y) * Math.min(1, dt * 10); u.flash = Math.max(0, u.flash - dt); bd.material.emissive && bd.material.emissive.set(u.flash > 0 ? '#ff6a6a' : '#000000');
       const picked = Q.sel.has(u); ud.ring.material.color.set(picked ? '#ffffff' : sq.col); ud.ring.material.opacity = picked ? 0.6 + Math.sin(Q.t * 6) * 0.3 : 0.55;
       if (ud.star.visible) ud.star.rotation.y += dt * 3; animateSeed(u, dt);

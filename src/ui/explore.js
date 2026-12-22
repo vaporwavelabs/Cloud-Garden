@@ -28,7 +28,9 @@ import { createRTS } from './rts.js';
 import { createSquads } from './squad.js';
 import { TOWN_ROADS } from './town.js';
 import { createUiEdit } from './ui-edit.js';
-import { createGridLevel, GRID } from './gridlevel.js';
+import { createGridLevel, GRID as GRID0 } from './gridlevel.js';
+import { createJawHall, HALL } from './jawhall.js';
+let GRID = GRID0;   // the flat level that is open: the grid test level or the Stripe Jaw hall
 import { createBlueHouse, houseLevel } from './structures.js';
 import { showRunReport, closeRunReport } from './run-report.js';
 import { ensureEco, gearBonus, abilityOf, useAbility, addCoins, bump, logAct, checkAccolades, GEAR, COIN } from './economy.js';
@@ -118,6 +120,7 @@ body.exp-on #menuBtn,body.exp-on #recenterBtn,body.exp-on #houseBtn,body.exp-on 
 #exp .exp-map .sub{position:absolute;top:calc(60px + env(safe-area-inset-top));left:0;right:0;text-align:center;font-weight:800;font-size:14px;color:#4b5a6a;z-index:2}
 #exp .exp-stage{position:absolute;left:50%;top:44%;width:min(94vw,560px);aspect-ratio:3/4;transform:translate(-50%,-50%) perspective(900px) rotateX(28deg);transform-style:preserve-3d}
 #exp .exp-stage svg{width:100%;height:100%;display:block;border-radius:26px;box-shadow:0 30px 60px rgba(30,50,40,.35),0 0 0 6px rgba(255,255,255,.6)}
+#exp .exp-door{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 178px);transform:translateX(-50%);z-index:6;border:2px solid #ffd24d;background:rgba(40,36,30,.88);color:#fff;font:900 15px/1 Nunito,system-ui,sans-serif;padding:11px 18px;border-radius:999px;box-shadow:0 6px 14px rgba(10,8,20,.4)}
 #exp .exp-pin{position:absolute;transform:translate(-50%,-100%) rotateX(-28deg);transform-origin:50% 100%;border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center}
 #exp .exp-pin b{display:block;font-size:12px;font-weight:900;color:#3b3355;background:#fff;border-radius:999px;padding:4px 9px;box-shadow:0 3px 8px rgba(40,30,60,.25);white-space:nowrap}
 #exp .exp-pin i{font-style:normal;font-size:24px;width:42px;height:42px;line-height:40px;text-align:center;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#fff;box-shadow:0 4px 10px rgba(40,30,60,.3);margin-top:4px}
@@ -187,7 +190,10 @@ const MAP_SVG = `<svg viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg"><
 REGIONS.gridtest = { ...REGIONS.battlelab, name: 'Grid Test Level', world: false, grid: true, danger: 1, icon: '🧱', swarm: true,
   blurb: 'A flat grey test floor with concrete walls, rooms and corridors on a 2 m grid. Swarmers gather in packs in the rooms and rush you together. Your Sprout leads 10 soldier seeds.',
   pal: { ...REGIONS.battlelab.pal, fog: '#55575d', sky: ['#3a3c42', '#5c5e65'] } };
-const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72, 24], seedfield: [30, 30], battlelab: [80, 44], gridtest: [80, 64] };   // % of the map
+REGIONS.jawhall = { ...REGIONS.gridtest, name: 'Stripe Jaw Hall', hall: true, swarm: false, icon: '🦓',
+  blurb: 'A tall grey stone hall for testing Stripe Jaw. Soldiers can dig into the ground with the Hide order, and the two side rooms have doors you can shut. Stripe Jaw cannot find anyone it cannot reach.',
+  pal: { ...REGIONS.gridtest.pal, fog: '#6a6b71', sky: ['#4a4b51', '#6f7076'] } };
+const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72, 24], seedfield: [30, 30], battlelab: [80, 44], gridtest: [80, 64], jawhall: [62, 70] };   // % of the map
 const LIFT = { x: pathX(0), z: 0 };
 
 
@@ -660,8 +666,8 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     active = true; document.body.classList.add('exp-on'); ui.classList.remove('play'); mapEl.style.display = 'block'; endEl.classList.remove('on'); npcEl.classList.remove('on'); canvas.style.display = 'none';
     crew = [leadSp, ...garden.list.filter((x) => x !== leadSp && x.ready && !canGo(x))].slice(0, 3);
     if (startRegion && REGIONS[startRegion]) region = startRegion;
-    const lab = labOnly(); if (lab && region !== 'gridtest') region = 'battlelab';   // the Battle Lab is its own level: only its pin, no island to go back to
-    ui.classList.toggle('lab-only', lab); stage.querySelectorAll('.exp-pin').forEach((b) => { b.style.display = lab && b.dataset.r !== 'battlelab' && b.dataset.r !== 'gridtest' ? 'none' : ''; });
+    const lab = labOnly(); if (lab && region !== 'gridtest' && region !== 'jawhall') region = 'battlelab';   // the Battle Lab is its own level: only its pin, no island to go back to
+    ui.classList.toggle('lab-only', lab); stage.querySelectorAll('.exp-pin').forEach((b) => { b.style.display = lab && b.dataset.r !== 'battlelab' && b.dataset.r !== 'gridtest' && b.dataset.r !== 'jawhall' ? 'none' : ''; });
     $('.exp-map h2').textContent = lab ? '🧪 Battle Lab' : 'The Lowlands';
     selectRegion(region); onStart(); return true;
   }
@@ -705,7 +711,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   let GL = null, WORLD = null, isWorld = false, fogTo = null, fogFar = 62;   // the sectioned Battle Lab world (ui/world.js)
   function height(x, z) { const h = isWorld ? worldHeight(x, z, pathX) : baseHeight(x, z); return HOUSE ? HOUSE.groundAt(x, z, h) : h; }
   function baseHeight(x, z) {
-    if (GRIDON) return 0;
+    if (GRIDON) return GL && GL.heightAt ? GL.heightAt(x, z) : 0;
     const d = Math.abs(x - pathX(z));
     let h = (vnoise(x * 0.08, z * 0.08) - 0.5) * 1.6 + (vnoise(x * 0.25 + 9, z * 0.25) - 0.5) * 0.35;
     h += smooth(11, 24, d) * 4.2 + smooth(-2, -14, z - 4) * 0 ;
@@ -720,7 +726,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   function build(k) {
     if (camMode === 'free' || camMode === 'lock') setLock(false);   // every trip starts on the Sprout
     loadArt();
-    disposeScene(); const R = REGIONS[k], P = R.pal, rnd = rng(k.length * 977 + 13); WORLD = null; isWorld = !!R.world; GRIDON = !!R.grid; GL = null; LEN = isWorld ? WORLD_LEN : GRIDON ? GRID.LEN : 92; fogTo = null; fogFar = 62; const CL = !isWorld && !GRIDON;   // CL: the classic one-piece map
+    disposeScene(); const R = REGIONS[k], P = R.pal, rnd = rng(k.length * 977 + 13); WORLD = null; isWorld = !!R.world; GRIDON = !!R.grid; GRID = R.hall ? HALL : GRID0; GL = null; LEN = isWorld ? WORLD_LEN : GRIDON ? GRID.LEN : 92; fogTo = null; fogFar = 62; const CL = !isWorld && !GRIDON;   // CL: the classic one-piece map
     scene = new THREE.Scene();
     HOUSE = null; HL = null; HB = null;
     if (R.battle && !R.grid) { const hz = isWorld ? -40 : -16; HOUSE = createBlueHouse({ scene, x: pathX(hz) + (isWorld ? 9 : 7.2), z: hz, rot: -Math.PI / 2, baseHeight: (x, z) => (isWorld ? worldHeight(x, z, pathX) : baseHeight(x, z)) }); }
@@ -729,7 +735,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; scene.background = t; }
     scene.fog = new THREE.Fog(P.fog, 22, 62);
     camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200); size();
-    const hemi = new THREE.HemisphereLight(R.grid ? '#f2f4f8' : R.cold ? '#eef4ff' : '#fffbe8', R.grid ? '#85878d' : R.cold ? '#a9b8c9' : '#6f8f4a', R.grid ? 1.0 : 0.85); scene.add(hemi);
+    const hemi = new THREE.HemisphereLight(R.grid ? '#f2f4f8' : R.cold ? '#eef4ff' : '#fffbe8', R.grid ? '#85878d' : R.cold ? '#a9b8c9' : '#6f8f4a', R.hall ? 1.5 : R.grid ? 1.0 : 0.85); scene.add(hemi);
     const sun = new THREE.DirectionalLight(R.grid ? '#ffffff' : '#fff2d8', R.grid ? 1.7 : 2.1); sun.position.set(-8, 16, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
     const sc = sun.shadow.camera; sc.left = -16; sc.right = 16; sc.top = 16; sc.bottom = -16; sc.near = 1; sc.far = 50; sun.shadow.bias = -0.0008; scene.add(sun, sun.target);
     // ground: one heightfield with vertex colours (grass shades, the stone path, snow, river bed)
@@ -755,7 +761,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const inst = (geo2, mat, list, shadow = true) => { if (!list.length) return null; const im = new THREE.InstancedMesh(geo2, mat, list.length); list.forEach((t, i) => { Q.setFromEuler(E3.set(t.rx || 0, t.ry || 0, t.rz || 0)); M4.compose(V.set(t.x, t.y, t.z), Q, S3.set(t.sx, t.sy ?? t.sx, t.sz ?? t.sx)); im.setMatrixAt(i, M4); if (t.c) im.setColorAt(i, t.c); });
       im.castShadow = shadow; im.receiveShadow = true; scene.add(im); return im; };
     const colliders = [];
-    if (GRIDON) { GL = createGridLevel({ scene, colliders }); ground.geometry.dispose(); ground.material.dispose(); }
+    if (GRIDON) { GL = (R.hall ? createJawHall : createGridLevel)({ scene, colliders }); ground.geometry.dispose(); ground.material.dispose(); }
     if (HOUSE) { HB = HOUSE.build(); HL = houseLevel(HOUSE, HB); colliders.push(...HL.colliders);
       if (NAV_DEV) {   // dev only (?nav=1): the collision wireframe and the nav mesh cells built from it
         HB.dbg.visible = true; const cells = HL.navCells(), geo = new THREE.PlaneGeometry(HL.CS * 0.8, HL.CS * 0.8); geo.rotateX(-Math.PI / 2);
@@ -1081,7 +1087,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   teamEl.addEventListener('click', (e) => { const r = e.target.closest('[data-i]'); if (!r || !E) return; const i = +r.dataset.i; if (E.team[i] && !E.team[i].out && i !== E.lead) { E.lead = i; say(lead(), 'cheer', '🫡', `🎮 You now steer ${lead().name}`); } });
   $('.exp-quit').addEventListener('click', () => { if (E && E.phase === 'play') { const q = $('.exp-quit'); if (q.dataset.sure) { finish(false, 'quit'); } else { q.dataset.sure = '1'; q.textContent = 'Tap again: leave, bags dropped'; setTimeout(() => { delete q.dataset.sure; q.textContent = 'Return to map'; }, 3000); } } });
   $('.exp-pack').addEventListener('click', () => { if (!E) return; toast(E.team.map((m) => `${m.name} ${bagUsed(m.st)}/${bagSlots(m.st)}`).join(' · '), 1800); });
-  addEventListener('keydown', (e) => { if (!active || !E || E.phase !== 'play') return; const k = e.key.toLowerCase(); keys.add(k); if (k === ' ') { e.preventDefault(); attack(lead()); } if (k === 'c') doCombo(); if (k === 'e') { const o = powOwner(); if (o) useAbil(o.m); } if (k === 't') npcTalk(); if (k === '1') setTactic('guard'); if (k === '2') setTactic('focus'); if (k === '3') setTactic('flank'); if (k === '4' && rts.active()) setTactic('gather');
+  addEventListener('keydown', (e) => { if (!active || !E || E.phase !== 'play') return; const k = e.key.toLowerCase(); keys.add(k); if (k === ' ') { e.preventDefault(); attack(lead()); } if (k === 'f') doorUse(); if (k === 'c') doCombo(); if (k === 'e') { const o = powOwner(); if (o) useAbil(o.m); } if (k === 't') npcTalk(); if (k === '1') setTactic('guard'); if (k === '2') setTactic('focus'); if (k === '3') setTactic('flank'); if (k === '4' && rts.active()) setTactic('gather');
     if (k === 'tab') { e.preventDefault(); const n = E.team.length; for (let j = 1; j <= n; j++) { const i = (E.lead + j) % n; if (!E.team[i].out) { E.lead = i; break; } } }
     if (k === 'enter' && E.near) finish(true); if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault(); e.stopImmediatePropagation(); }, true);
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -1345,6 +1351,12 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       const T = TOPICS[(Math.random() * TOPICS.length) | 0]; say(m, T.a, T.ea, T.line(m, o)); setTimeout(() => { if (E) say(o, T.b, T.eb, null); }, 700); trust(m, o, 1.5, 1.5); }
   }
 
+  // doors of the Stripe Jaw hall: a button appears while the leader stands by one (key F does the same)
+  let doorBtn = null;
+  function doorUse() { const L = lead(), d = GL && GL.doorNear && L && GL.doorNear(L.pos.x, L.pos.z); if (!d) return; d.set(!d.shut); toast(d.shut ? `🚪 The ${d.name} door is shut` : `🚪 The ${d.name} door is open`, 1400); feed(d.shut ? `🚪 Door shut: Stripe Jaw cannot get into the ${d.name}` : `🚪 Door opened to the ${d.name}`); }
+  function doorTick(dt) { if (!GL || !GL.update) { if (doorBtn) doorBtn.hidden = true; return; } { const L0 = lead(); GL.update(dt, L0 && L0.pos); }
+    if (!doorBtn) { doorBtn = document.createElement('button'); doorBtn.type = 'button'; doorBtn.className = 'exp-door'; doorBtn.addEventListener('click', doorUse); ui.appendChild(doorBtn); }
+    const L = lead(), d = L && GL.doorNear(L.pos.x, L.pos.z), txt = d ? (d.shut ? '🚪 Open door' : '🚪 Close door') : ''; doorBtn.hidden = !d; if (d && doorBtn.textContent !== txt) doorBtn.textContent = txt; }
   function tick(dt) {
     if (!E) return; E.t += dt;
     for (const m of E.team) { m.mixer.update(dt); if (m.onceT > 0) { m.onceT -= dt; if (m.onceT <= 0) m.cur = null; } if (m.ringT < 1) { m.ringT = Math.min(1, m.ringT + dt * 2.6); m.ring.scale.setScalar(0.5 + m.ringT * 2.4); m.ring.material.opacity = 0.9 * (1 - m.ringT); } }
@@ -1399,7 +1411,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (E.call && !E.auto) { E.call.t += dt; const dC = goTo(L, E.call.x, E.call.z, dt, 0.9, 1.25); if (dC < 1.1 || E.call.t > 90) { E.call = null; toast(`📣 ${L.name} arrived`, 1000); } }
     else if (E.auto) autoLead(L, dt); else moveMember(L, mx, mz, 3.6 * (L.st.energy < 5 ? 0.55 : 1) * (inRiver(L.pos.x, L.pos.z) && !L.gb.wade ? 0.6 : 1), dt);
     if (L.st.health < maxHealth(L.st) * 0.25 && medFor(L) && !L.selfHealT) { heal(L, L); L.selfHealT = 4; } if (L.selfHealT) L.selfHealT = Math.max(0, L.selfHealT - dt);
-    tacticTick(dt); heavyTick(dt); rts.tick(dt); squads.tick(dt);
+    tacticTick(dt); heavyTick(dt); rts.tick(dt); squads.tick(dt); doorTick(dt);
     if (WORLD) { if (camMode === 'free') WORLD.update(freeAt.x, freeAt.z, E.t); else WORLD.update(lead().pos.x, lead().pos.z, E.t); worldCatchUp(dt); if (fogTo && scene.fog) { scene.fog.color.lerp(fogTo, 1 - Math.exp(-dt * 1.2)); scene.fog.far += (fogFar - scene.fog.far) * (1 - Math.exp(-dt * 1.2)); scene.fog.near = scene.fog.far * 0.35; } }
     if (HB) { const L = lead(), p = HOUSE.toLocal(L.pos.x, L.pos.z), under = !L.lvl && p.x > -6.2 && p.x < 6.2 && p.z > -4.6 && p.z < 4.8;
       const inRoom = !!(L.lvl && HL.inRoom(L.pos.x, L.pos.z)); E.inHouse = under ? 'under' : inRoom ? 'room' : ''; HB.upper.visible = !under; HB.roof.visible = !under && !inRoom; for (const n of HB.glow) if (n.material.emissiveIntensity != null) n.material.emissiveIntensity = 1.9 + Math.sin(E.t * 2.3) * 0.35; }
@@ -1745,7 +1757,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), say: (...a) => say(...a), blocked: (...a) => blocked(...a), esc });
   const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, get LEN() { return LEN; }, nestSpots: () => (isWorld ? NEST_SPOTS : GRIDON ? GRID.nests : null), world: () => (isWorld ? { townRoads: TOWN_ROADS, trails: TRAILS, bounds: BOUNDS, isles: ISLES, bridges: BRIDGE_LIST(pathX), walkable: (x, z, r) => walkable(x, z, pathX, r), step: (px, pz, nx, nz) => worldStep(px, pz, nx, nz, pathX), guide: (x, z, tx, tz) => worldGuide(x, z, tx, tz, pathX), randLand: (rnd) => randLand(rnd, pathX), dryNear: (x, z) => dryNear(x, z, pathX), landAt } : null), lead: () => lead(), alive: () => alive(),
     audio: () => (muted ? null : ac()), hurtBy: (m, dmg, x, z) => hurt(m, { dmg, obj: { position: new THREE.Vector3(x, 0, z) } }), nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
-    toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : GL ? GL.navStep(u, tx, tz) : null, grid: () => (GL ? GRID : null), coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
+    toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : GL ? GL.navStep(u, tx, tz) : null, grid: () => (GL ? GRID : null), bossNav: () => (GL && GL.bossNav) || null, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
   function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead(); if (UE) { UE.tick(); if (window.__uiEditNext && E.phase === 'play' && E.t > 1.5) { window.__uiEditNext = false; UE.open(true); } } { const hh = $('.hb-top').offsetHeight; if (hh && hh !== ui._hbh) { ui._hbh = hh; ui.style.setProperty('--hbh', hh + 'px'); } const pb = $('.hb-panel').offsetHeight; if (pb && pb !== ui._hbb) { ui._hbb = pb; ui.style.setProperty('--hbb', (pb + 8) + 'px'); } }
     { const html = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
       return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}" title="${esc(m.name)}: ❤️${Math.round(m.st.health)} · 🎒${bagUsed(m.st)}/${bagSlots(m.st)}"><div class="pf">${m.out ? '💫' : m.emoT > 0 && m.emo ? m.emo : m.face ? `<img alt="" src="${m.face}">` : P.emoji}</div><div class="pn">${esc(m.name)}${E.tactic === 'flank' && E.decoy === m ? ' 🎭' : ''}</div>
@@ -1800,7 +1812,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   }
   endEl.addEventListener('click', (e) => { const b = e.target.closest('[data-a="home"]'); if (!b) return; endEl.classList.remove('on'); const rep = E && E.report;
     for (const sp of crew) try { if (sp.creature) { sp.creature.root.visible = true; sp.creature.setBehavior('cheer'); setTimeout(() => { try { sp.creature.setBehavior(garden.behavior || 'auto'); } catch (er) {} }, 2500); } } catch (er) {}
-    const lead0 = leadSp, r0 = region === 'gridtest' ? 'gridtest' : 'battlelab'; close(); if (labOnly()) open(lead0, r0);   // the lab has no island: straight back to its map
+    const lead0 = leadSp, r0 = region === 'gridtest' || region === 'jawhall' ? region : 'battlelab'; close(); if (labOnly()) open(lead0, r0);   // the lab has no island: straight back to its map
     if (rep) setTimeout(() => showRunReport(rep), 350); });
 
   return { open, close, editUI: (on = true) => UE && UE.open(on), resetUI: () => UE && UE.reset(), _ue: () => UE, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),

@@ -30,6 +30,34 @@ function concrete(size, draw) { const c = document.createElement('canvas'); c.wi
   for (let i = 0; i < 2600; i++) { const v = 120 + r() * 50; g.fillStyle = `rgba(${v},${v},${v - 4},${0.05 + r() * 0.08})`; const w = 2 + r() * 14; g.fillRect(r() * size, r() * size, w, w * (0.4 + r())); }
   draw(g, size); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; }
 
+// Path-finding on half-metre cells. solid(x, z, pad) says whether a point is inside or within pad of something solid.
+// gate(test, on) shuts or opens the cells test(x, z, pad) covers (a door), and forgets the cached routes.
+export function gridNav({ x0, x1, z0, z1, pad = 0.5, solid }) {
+  const CS = 0.5, NX0 = x0, NZ0 = z0, NW = Math.ceil((x1 - x0) / CS), NH = Math.ceil((z0 - z1) / CS), block = new Uint8Array(NW * NH), shut = new Uint8Array(NW * NH);
+  const cx = (i) => NX0 + (i + 0.5) * CS, cz = (j) => NZ0 - (j + 0.5) * CS, ci = (x) => Math.floor((x - NX0) / CS), cj = (z) => Math.floor((NZ0 - z) / CS);
+  for (let j = 0; j < NH; j++) for (let i = 0; i < NW; i++) if (solid(cx(i), cz(j), pad)) block[j * NW + i] = 1;
+  const free = (i, j) => i >= 0 && j >= 0 && i < NW && j < NH && !block[j * NW + i] && !shut[j * NW + i];
+  const nearFree = (i, j) => { if (free(i, j)) return [i, j]; for (let r = 1; r < 8; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (Math.max(Math.abs(a), Math.abs(b)) === r && free(i + a, j + b)) return [i + a, j + b]; return null; };
+  const clear = (x1, z1, x2, z2) => { const d = Math.hypot(x2 - x1, z2 - z1), n = Math.ceil(d / 0.25); for (let k = 1; k < n; k++) { const t = k / n; if (!free(ci(x1 + (x2 - x1) * t), cj(z1 + (z2 - z1) * t))) return false; } return true; };
+  const fields = new Map();
+  function field(ti, tj) { const key = tj * NW + ti; let f = fields.get(key); if (f) { fields.delete(key); fields.set(key, f); return f; }
+    f = new Int16Array(NW * NH).fill(-1); const q = new Int32Array(NW * NH); let h = 0, t = 0; f[key] = 0; q[t++] = key;
+    while (h < t) { const k = q[h++], i = k % NW, j = (k / NW) | 0, d = f[k] + 1;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { if (!a && !b) continue; const ni = i + a, nj = j + b; if (!free(ni, nj)) continue; if (a && b && (!free(i + a, j) || !free(i, j + b))) continue; const nk = nj * NW + ni; if (f[nk] < 0) { f[nk] = d; q[t++] = nk; } } }
+    fields.set(key, f); if (fields.size > 24) fields.delete(fields.keys().next().value); return f; }
+  // next point to walk to on the way to (gx, gz); last: the goal itself is in clear sight
+  function navStep(m, gx, gz) { const px = m.pos ? m.pos.x : m.x, pz = m.pos ? m.pos.z : m.z;
+    if (clear(px, pz, gx, gz)) return { x: gx, z: gz, last: true };
+    const a = nearFree(ci(px), cj(pz)), b = nearFree(ci(gx), cj(gz)); if (!a || !b) return null; const f = field(b[0], b[1]); let [i, j] = a; if (f[j * NW + i] < 0) return null;
+    let best = null; for (let s = 0; s < 14; s++) { let bd = f[j * NW + i], bi = i, bj = j; if (bd === 0) break;
+      for (let q2 = -1; q2 <= 1; q2++) for (let p2 = -1; p2 <= 1; p2++) { const ni = i + p2, nj = j + q2; if ((!p2 && !q2) || !free(ni, nj)) continue; if (p2 && q2 && (!free(i + p2, j) || !free(i, j + q2))) continue; const d = f[nj * NW + ni]; if (d >= 0 && d < bd) { bd = d; bi = ni; bj = nj; } }
+      if (bi === i && bj === j) break; i = bi; j = bj; if (s > 0 && !clear(px, pz, cx(i), cz(j))) break; best = { x: cx(i), z: cz(j), last: false }; }
+    return best; }
+  const reach = (x, z, fx, fz) => { const a = nearFree(ci(x), cj(z)), b = nearFree(ci(fx), cj(fz)); return !!(a && b && field(b[0], b[1])[a[1] * NW + a[0]] >= 0); };
+  const gate = (test, on) => { for (let j = 0; j < NH; j++) for (let i = 0; i < NW; i++) if (test(cx(i), cz(j), pad)) shut[j * NW + i] = on ? 1 : 0; fields.clear(); };
+  return { navStep, clear, reach, blockedAt: (x, z) => !free(ci(x), cj(z)), gate };
+}
+
 export function createGridLevel({ scene, colliders }) {
   const g = new THREE.Group(); g.name = 'grid-level';
   // floor: one big plane, one texture tile per grid tile
@@ -54,28 +82,7 @@ export function createGridLevel({ scene, colliders }) {
     fr.position.set(hx, 0.04, hz); inn.position.set(hx, 0.05, hz); fr.receiveShadow = inn.receiveShadow = true; g.add(fr, inn); }
   scene.add(g);
 
-  // ---- path-finding: half-metre cells, blocked near a wall ----
-  const CS = 0.5, NX0 = -GRID.half - 1, NZ0 = 5, NW = Math.ceil((GRID.half * 2 + 2) / CS), NH = Math.ceil((NZ0 + GRID.LEN) / CS), block = new Uint8Array(NW * NH);
   const segD = (x, z, [x1, z1, x2, z2]) => { const dx = x2 - x1, dz = z2 - z1, t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - x1 - dx * t, z - z1 - dz * t); };
-  const cx = (i) => NX0 + (i + 0.5) * CS, cz = (j) => NZ0 - (j + 0.5) * CS, ci = (x) => Math.floor((x - NX0) / CS), cj = (z) => Math.floor((NZ0 - z) / CS);
-  for (let j = 0; j < NH; j++) for (let i = 0; i < NW; i++) { const x = cx(i), z = cz(j); for (const w of GRID.walls) if (segD(x, z, w) < WALL_W / 2 + 0.5) { block[j * NW + i] = 1; break; } }
-  const free = (i, j) => i >= 0 && j >= 0 && i < NW && j < NH && !block[j * NW + i];
-  const nearFree = (i, j) => { if (free(i, j)) return [i, j]; for (let r = 1; r < 8; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (Math.max(Math.abs(a), Math.abs(b)) === r && free(i + a, j + b)) return [i + a, j + b]; return null; };
-  const clear = (x1, z1, x2, z2) => { const d = Math.hypot(x2 - x1, z2 - z1), n = Math.ceil(d / 0.25); for (let k = 1; k < n; k++) { const t = k / n; if (!free(ci(x1 + (x2 - x1) * t), cj(z1 + (z2 - z1) * t))) return false; } return true; };
-  const fields = new Map();
-  function field(ti, tj) { const key = tj * NW + ti; let f = fields.get(key); if (f) { fields.delete(key); fields.set(key, f); return f; }
-    f = new Int16Array(NW * NH).fill(-1); const q = new Int32Array(NW * NH); let h = 0, t = 0; f[key] = 0; q[t++] = key;
-    while (h < t) { const k = q[h++], i = k % NW, j = (k / NW) | 0, d = f[k] + 1;
-      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { if (!a && !b) continue; const ni = i + a, nj = j + b; if (!free(ni, nj)) continue; if (a && b && (!free(i + a, j) || !free(i, j + b))) continue; const nk = nj * NW + ni; if (f[nk] < 0) { f[nk] = d; q[t++] = nk; } } }
-    fields.set(key, f); if (fields.size > 24) fields.delete(fields.keys().next().value); return f; }
-  // next point to walk to on the way to (gx, gz); last: the goal itself is in clear sight
-  function navStep(m, gx, gz) { const px = m.pos ? m.pos.x : m.x, pz = m.pos ? m.pos.z : m.z;
-    if (clear(px, pz, gx, gz)) return { x: gx, z: gz, last: true };
-    const a = nearFree(ci(px), cj(pz)), b = nearFree(ci(gx), cj(gz)); if (!a || !b) return null; const f = field(b[0], b[1]); let [i, j] = a; if (f[j * NW + i] < 0) return null;
-    let best = null; for (let s = 0; s < 14; s++) { let bd = f[j * NW + i], bi = i, bj = j; if (bd === 0) break;
-      for (let q2 = -1; q2 <= 1; q2++) for (let p2 = -1; p2 <= 1; p2++) { const ni = i + p2, nj = j + q2; if ((!p2 && !q2) || !free(ni, nj)) continue; if (p2 && q2 && (!free(i + p2, j) || !free(i, j + q2))) continue; const d = f[nj * NW + ni]; if (d >= 0 && d < bd) { bd = d; bi = ni; bj = nj; } }
-      if (bi === i && bj === j) break; i = bi; j = bj; if (s > 0 && !clear(px, pz, cx(i), cz(j))) break; best = { x: cx(i), z: cz(j), last: false }; }
-    return best; }
-  const reach = (x, z, fx, fz) => { const a = nearFree(ci(x), cj(z)), b = nearFree(ci(fx), cj(fz)); return !!(a && b && field(b[0], b[1])[a[1] * NW + a[0]] >= 0); };
-  return { group: g, navStep, clear, reach, blockedAt: (x, z) => !free(ci(x), cj(z)), walls: GRID.walls };
+  const nav = gridNav({ x0: -GRID.half - 1, x1: GRID.half + 1, z0: 5, z1: -GRID.LEN, solid: (x, z, pad) => GRID.walls.some((w) => segD(x, z, w) < WALL_W / 2 + pad) });
+  return { group: g, ...nav, walls: GRID.walls };
 }
