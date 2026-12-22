@@ -29,7 +29,7 @@ export function createStripeJaw() {
   for (let k = 0; k < 11; k++) { const z = 1.7 - k * 0.4, top = z > 0.2 ? 0.45 + 1.7 * Math.sqrt(Math.max(0, 1 - ((z - 0.95) / 1.7) ** 2)) : 1.85 * Math.sqrt(Math.max(0, 1 - (z / 2.6) ** 2)); const s = new THREE.Mesh(cone, grey); s.scale.set(0.16, 0.5 - Math.abs(k - 4) * 0.02, 0.3); s.position.set(0, Math.max(top, 1.85 * Math.sqrt(Math.max(0, 1 - (z / 2.6) ** 2))) + 0.12, z); s.rotation.x = -0.35; body.add(s); }
   // head with its jaw
   const head = new THREE.Group(); head.position.set(0, 0.5, 1.75); body.add(head);
-  head.add(sph(skin, 1.6, 1.0, 1.65, 0, 0.55, 0.75, plain));   // poles up and down here, so the stripes wrap round the snout head.add(sph(red, 1.3, 0.62, 1.2, 0, -0.2, 0.7, plain));
+  head.add(sph(skin, 1.6, 1.0, 1.65, 0, 0.55, 0.75, plain)); head.add(sph(red, 1.3, 0.62, 1.2, 0, -0.2, 0.7, plain));   // poles up and down here, so the stripes wrap round the snout
   const jaw = new THREE.Group(); jaw.position.set(0, -0.2, -0.1); head.add(jaw);
   jaw.add(sph(pale, 1.5, 0.55, 1.6, 0, -0.42, 0.9, plain)); jaw.add(sph(pink, 0.85, 0.16, 1.05, 0, 0.02, 0.95, plain));
   for (let k = 0; k < 13; k++) { const a = -1.35 + k * 0.225, up = new THREE.Mesh(cone, tooth); up.scale.set(0.11, 0.42, 0.11); up.position.set(Math.sin(a) * 1.22, -0.36, 0.75 + Math.cos(a) * 1.28); up.rotation.x = Math.PI; head.add(up);
@@ -66,4 +66,22 @@ export function createStripeJaw() {
   const mouth = (v) => jaw.localToWorld(v.set(0, 0.25, 0.9));
   const dispose = () => { root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); for (const m of [skin, pale, grey, red, pink, tooth, black, fin, claw]) m.dispose(); tx.dispose(); };
   return { obj: root, animate, mouth, dispose, joints: () => ({ ...J, legs: [...legA] }) };
+}
+
+// Sounds, shaped after the reference clip's track: low step thuds (most energy under 60 Hz, one about every 0.65 s) and a roar
+// (energy between 60 and 400 Hz, about 0.9 s). Made with WebAudio, no sound files.
+export function jawSound(c, kind, vol = 1) {
+  if (!c || vol <= 0.02) return; const t = c.currentTime + 0.01, out = c.createGain(); out.gain.value = Math.min(1, vol); out.connect(c.destination);
+  const noise = (dur) => { const b = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const n = c.createBufferSource(); n.buffer = b; return n; };
+  if (kind === 'step') {
+    const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.16);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42); o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.45);
+    const n = noise(0.2), f = c.createBiquadFilter(), ng = c.createGain(); f.type = 'lowpass'; f.frequency.value = 220; ng.gain.setValueAtTime(0.35, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.18); n.connect(f); f.connect(ng); ng.connect(out); n.start(t);
+  } else {
+    const dur = kind === 'gulp' ? 0.45 : kind === 'die' ? 1.6 : 0.95, f0 = kind === 'gulp' ? 70 : 120, g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t); lp.frequency.linearRampToValueAtTime(kind === 'die' ? 120 : 300, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.08); g.gain.setValueAtTime(0.5, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); lp.connect(g); g.connect(out);
+    for (const [m, type] of [[1, 'sawtooth'], [1.51, 'sawtooth'], [0.5, 'square']]) { const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0 * m, t); o.frequency.linearRampToValueAtTime(f0 * m * (kind === 'die' ? 0.45 : 0.72), t + dur); o.connect(lp); o.start(t); o.stop(t + dur + 0.05); }
+    const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = 27; lg.gain.value = 0.3; l.connect(lg); lg.connect(g.gain); l.start(t); l.stop(t + dur);   // growl flutter
+    const n = noise(dur), bp = c.createBiquadFilter(), ng = c.createGain(); bp.type = 'bandpass'; bp.frequency.value = 260; bp.Q.value = 0.7; ng.gain.value = 0.5; n.connect(bp); bp.connect(ng); ng.connect(g); n.start(t);
+  }
 }

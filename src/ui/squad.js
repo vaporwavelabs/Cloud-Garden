@@ -12,7 +12,7 @@
 //    at its Sprout after a short while, as a new Lv 1 seed.
 // Runs on maps with R.battle (the 🧪 Battle Lab dev level). Nothing here is saved yet: it is a prototype.
 import * as THREE from 'three';
-import { createStripeJaw, STRIPE_JAW as BOSS } from './boss.js';
+import { createStripeJaw, jawSound, STRIPE_JAW as BOSS } from './boss.js';
 import { SEEDS, seedMesh, animateSeed } from './rts.js';
 
 export const SQUAD_MAX = 10;
@@ -340,7 +340,8 @@ export function createSquads(api) {
       else if ((B.popT || 0) < Q.t) { B.popT = Q.t + 0.7; api.dmgPop(at, 4.6, `${n}/${BOSS.need}`, 'm'); if ((B.tipT || 0) < Q.t) { B.tipT = Q.t + 9; api.toast(`🛡️ Stripe Jaw shrugs it off: ${BOSS.need} soldiers must attack together (${n} now)`, 2200); } } };
     u.atkT = 0.35; if (u.type === 'pod') shoot(u.pos, { x: B.x, z: B.z }, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
   }
-  function killBoss(u) {
+  function bossSnd(kind) { const B = Q.boss, l = api.lead && api.lead(); if (!B || !l || !api.audio) return; const d = Math.hypot(l.pos.x - B.x, l.pos.z - B.z); if (d > 30) return; const c = api.audio(); if (c) { jawSound(c, kind, (kind === 'step' ? 0.7 : 1) * (1 - d / 30)); B.snd = (B.snd || 0) + 1; } }
+  function killBoss(u) { bossSnd('die');
     const B = Q.boss; B.dead = true; B.hp = 0; B.mode = 'dead'; api.burst(B.x, api.height(B.x, B.z) + 2.5, B.z, '#ffffff', 40, 5); api.burst(B.x, api.height(B.x, B.z) + 2, B.z, '#22232a', 30, 4);
     if (u) giveXp(u, 60); for (const x of live()) if (Math.hypot(x.pos.x - B.x, x.pos.z - B.z) < 14) giveXp(x, 30); api.coins(api.lead(), 150);
     api.feed('🏆 Stripe Jaw is down! The soldiers cheer', 'grow'); api.toast('🏆 Stripe Jaw defeated!', 2600);
@@ -354,7 +355,7 @@ export function createSquads(api) {
     if (B.dead) { B.model.animate(dt, 'dead'); bossBar(B); return; }
     B.atk = live().filter((x) => !x.eaten && x.bossT > Q.t - 1.6).length; if (Q.t - B.lastHit > 6) B.hp = Math.min(B.max, B.hp + dt * 8);
     if (B.eat) { const e = B.eat; e.t += dt; const k = Math.min(1, e.t / 0.4); e.u.obj.position.lerpVectors(e.from, B.model.mouth(bv), k); e.u.obj.scale.setScalar(1 - 0.6 * k);
-      if (k >= 1) { e.u.obj.scale.setScalar(1); e.u.eaten = false; fall(e.u, `😱 Stripe Jaw swallowed ${e.u.name} whole! A new seed regrows in ${REGROW}s`); B.eat = null; B.eaten++; B.mode = 'gulp'; B.mt = 0; } }
+      if (k >= 1) { e.u.obj.scale.setScalar(1); e.u.eaten = false; fall(e.u, `😱 Stripe Jaw swallowed ${e.u.name} whole! A new seed regrows in ${REGROW}s`); B.eat = null; B.eaten++; B.mode = 'gulp'; B.mt = 0; bossSnd('gulp'); } }
     let moving = 0;
     if (B.mode === 'bite') { B.mt += dt; const p = B.mt / 1.05; if (p >= 0.6 && !B.struck) { B.struck = true; bossBite(B); } if (p >= 1 && !B.eat) { B.mode = 'roam'; } B.model.animate(dt, 'bite', Math.min(1, p)); }
     else if (B.mode === 'gulp') { B.mt += dt; B.model.animate(dt, 'gulp', Math.min(1, B.mt / 0.9)); if (B.mt >= 0.9) B.mode = 'roam'; }
@@ -362,11 +363,11 @@ export function createSquads(api) {
       let tg = null, td = BOSS.sense; const home = Math.hypot(B.x - BOSS.home[0], B.z - BOSS.home[1]);
       if (home < BOSS.leash) { for (const u of live()) { if (u.eaten) continue; const d = Math.hypot(u.pos.x - B.x, u.pos.z - B.z); if (d < td) { td = d; tg = u; } } for (const m of api.alive()) { const d = Math.hypot(m.pos.x - B.x, m.pos.z - B.z); if (d < td - 1) { td = d; tg = m; } } }
       let gx = null, gz = 0, sp = BOSS.walk;
-      if (tg) { gx = tg.pos.x; gz = tg.pos.z; sp = BOSS.run; B.goal = null; if (td - BOSS.r < 1.5 && B.cd <= 0) { B.mode = 'bite'; B.mt = 0; B.struck = false; B.cd = BOSS.biteCd; B.heading = Math.atan2(gx - B.x, gz - B.z); gx = null; } else if (td - BOSS.r < 1.0) gx = null; }
+      if (tg) { gx = tg.pos.x; gz = tg.pos.z; sp = BOSS.run; B.goal = null; if (td - BOSS.r < 1.5 && B.cd <= 0) { B.mode = 'bite'; B.mt = 0; B.struck = false; bossSnd('roar'); B.cd = BOSS.biteCd; B.heading = Math.atan2(gx - B.x, gz - B.z); gx = null; } else if (td - BOSS.r < 1.0) gx = null; }
       else { B.pause -= dt; if (!B.goal && B.pause <= 0) { for (let k = 0; k < 8; k++) { const a = Math.random() * 6.283, r = 2 + Math.random() * BOSS.roam, x = BOSS.home[0] + Math.cos(a) * r, z = BOSS.home[1] + Math.sin(a) * r; if (WD.walkable(x, z, 2.5)) { B.goal = { x, z }; break; } } }
         if (B.goal) { gx = B.goal.x; gz = B.goal.z; if (Math.hypot(gx - B.x, gz - B.z) < 0.8) { B.goal = null; B.pause = 2 + Math.random() * 3; gx = null; } } }
       if (gx != null && B.mode !== 'bite') { const dx = gx - B.x, dz = gz - B.z, d = Math.hypot(dx, dz) || 1, want = Math.atan2(dx, dz); let da = want - B.heading; while (da > Math.PI) da -= 6.2832; while (da < -Math.PI) da += 6.2832; B.heading += da * Math.min(1, dt * 3);
-        const q = WD.step(B.x, B.z, B.x + Math.sin(B.heading) * sp * dt, B.z + Math.cos(B.heading) * sp * dt); for (const [ax, az, ar] of BOSS.avoid) { const ex = q.x - ax, ez = q.z - az, ed = Math.hypot(ex, ez); if (ed < ar && ed > 1e-3) { q.x = ax + ex / ed * ar; q.z = az + ez / ed * ar; } } moving = Math.hypot(q.x - B.x, q.z - B.z) / Math.max(dt, 1e-4); B.x = q.x; B.z = q.z; if (moving < 0.2 && !tg) { B.goal = null; B.pause = 1; } }
+        const q = WD.step(B.x, B.z, B.x + Math.sin(B.heading) * sp * dt, B.z + Math.cos(B.heading) * sp * dt); for (const [ax, az, ar] of BOSS.avoid) { const ex = q.x - ax, ez = q.z - az, ed = Math.hypot(ex, ez); if (ed < ar && ed > 1e-3) { q.x = ax + ex / ed * ar; q.z = az + ez / ed * ar; } } moving = Math.hypot(q.x - B.x, q.z - B.z) / Math.max(dt, 1e-4); B.x = q.x; B.z = q.z; if (moving > 0.3) { B.stepT = (B.stepT || 0) - dt * (sp > BOSS.walk ? 1.6 : 1); if (B.stepT <= 0) { B.stepT = 0.65; bossSnd('step'); } } if (moving < 0.2 && !tg) { B.goal = null; B.pause = 1; } }
       if (B.mode !== 'bite') B.model.animate(dt, moving > 0.25 ? 'walk' : 'idle', 0, sp); }
     o.position.set(B.x, api.height(B.x, B.z) - 0.1, B.z); o.rotation.y = B.heading; B.bar.visible = B.seen; bossBar(B);
   }
@@ -473,7 +474,7 @@ export function createSquads(api) {
     for (const [x, z, r] of eyes) reveal(x, z, r);
     const inView = (x, z, pad = 0) => eyes.some(([ex, ez, r]) => (ex - x) ** 2 + (ez - z) ** 2 < (r + pad) ** 2);
     for (const f of api.E().foes) if (!f.dead) f.obj.visible = inView(f.obj.position.x, f.obj.position.z, 1);
-    { const B = Q.boss; if (B) { const near = eyes.some(([ex, ez]) => (ex - B.x) ** 2 + (ez - B.z) ** 2 < 26 * 26); B.obj.visible = near || B.dead && B.seen; if (near && !B.seen && eyes.some(([ex, ez]) => (ex - B.x) ** 2 + (ez - B.z) ** 2 < 17 * 17)) { B.seen = true; api.feed('🦓 Stripe Jaw roams here. It swallows soldiers whole!', 'help'); api.toast(`🦓 Stripe Jaw! Only ${BOSS.need} or more soldiers attacking together can hurt it`, 2800); } } }
+    { const B = Q.boss; if (B) { const near = eyes.some(([ex, ez]) => (ex - B.x) ** 2 + (ez - B.z) ** 2 < 26 * 26); B.obj.visible = near || B.dead && B.seen; if (near && !B.seen && eyes.some(([ex, ez]) => (ex - B.x) ** 2 + (ez - B.z) ** 2 < 17 * 17)) { B.seen = true; bossSnd('roar'); api.feed('🦓 Stripe Jaw roams here. It swallows soldiers whole!', 'help'); api.toast(`🦓 Stripe Jaw! Only ${BOSS.need} or more soldiers attacking together can hurt it`, 2800); } } }
     for (const n of Q.nests) { if (!n.seen && seenAt(n.x, n.z)) { n.seen = true; n.obj.visible = true; api.feed('☠ Recon found a Seed Rot camp!', 'help'); api.toast('☠ Seed Rot camp spotted: it shows on the map', 1600); } }
     for (const c of Q.caches) if (!c.seen && seenAt(c.x, c.z)) { c.seen = true; c.obj.visible = true; api.feed(`${CACHES[c.kind].icon} Recon found a ${CACHES[c.kind].name}`, 'grow'); }
   }
