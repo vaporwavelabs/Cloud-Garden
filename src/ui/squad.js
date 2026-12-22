@@ -56,7 +56,7 @@ const CSS = `
 #exp .hb-roster .sq-bar.more .sq-groups{display:flex}
 #exp .hb-roster .sq-dev{border-color:#b89cff;background:rgba(184,156,255,.18);color:#e9ddff;padding:2px 6px;font-size:10px}
 #exp .hb-map .sq-map{position:static;display:block;width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
-#exp .sq-map.big{position:absolute!important;inset:auto!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%);height:min(78vh,calc(min(90vw,380px)*1.767))!important;width:auto!important;aspect-ratio:430/760;z-index:9;border:3px solid #fff;border-radius:16px;display:block}
+#exp .sq-map.big{position:absolute!important;inset:auto!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%);height:min(78vh,calc(min(92vw,400px)*var(--mar,1.767)))!important;width:auto!important;z-index:9;border:3px solid #fff;border-radius:16px;display:block}
 #exp .sq-veil{position:absolute;inset:0;background:rgba(10,8,20,.45);display:none;pointer-events:auto;z-index:8}#exp .sq-veil.on{display:block}
 #exp .sq-map-tip{display:none!important}#exp .sq-map-tip.show{display:block!important;left:50%;right:auto;transform:translateX(-50%);top:calc(50% + min(35vh,300px) + 6px);width:auto;z-index:9;font-size:12px;padding:4px 10px}
 #exp .sq-dev{font:inherit;font-weight:900;font-size:11px;border:2px dashed #b89cff;border-radius:12px;padding:4px 8px;background:rgba(255,255,255,.78);color:#5b3fa0;cursor:pointer}
@@ -100,7 +100,7 @@ export function createSquads(api) {
   const map = document.createElement('canvas'); map.className = 'sq-map'; map.width = 184; map.height = 260; (api.ui.querySelector('.hb-map') || hud).appendChild(map);
   // the small map in the top bar opens big on a tap; a tap on the big map sends the picked soldiers there
   const mapVeil = document.createElement('div'); mapVeil.className = 'sq-veil'; hud.appendChild(mapVeil);
-  const setBig = (on) => { if (WD) { map.width = on ? 430 : 184; map.height = on ? 760 : 260; } map.classList.toggle('big', on); if (Q) setTimeout(() => Q && drawMap(), 0); mapVeil.classList.toggle('on', on); tip.classList.toggle('show', on && !WD); (on ? hud : api.ui.querySelector('.hb-map') || hud).appendChild(map); };
+  const setBig = (on) => { if (WD) { const ar = (WD.bounds.z0 - WD.bounds.z1) / (WD.bounds.x1 - WD.bounds.x0); map.width = on ? 430 : 184; map.height = on ? Math.round(430 * ar) : 260; map.style.aspectRatio = on ? `430/${map.height}` : ''; map.style.setProperty('--mar', ar.toFixed(3)); } map.classList.toggle('big', on); if (Q) setTimeout(() => Q && drawMap(), 0); mapVeil.classList.toggle('on', on); tip.classList.toggle('show', on && !WD); (on ? hud : api.ui.querySelector('.hb-map') || hud).appendChild(map); };
   mapVeil.addEventListener('pointerdown', (e) => { e.preventDefault(); setBig(false); });
   const tip = document.createElement('div'); tip.className = 'sq-map-tip'; tip.textContent = 'Tap the map: send picked soldiers'; hud.appendChild(tip);
   let Q = null;   // the live battle state for this trip
@@ -152,11 +152,11 @@ export function createSquads(api) {
     const LEN = api.LEN, W = Math.ceil((X1 - X0) / CELL), H = WD ? Math.ceil((Z0 - WD.bounds.z1) / CELL) : Math.ceil((Z0 + LEN + 6) / CELL);
     Q = { fog: new Uint8Array(W * H), fogW: W, fogH: H, newSeen: 0, land: null, landImg: null, squads: new Map(), sel: new Set(), groups: { A: null, B: null }, point: null, nests: [], caches: [], shots: [], t: 0, uiT: 0, mapT: 0, cleared: false, viewIdx: -1 };
     const scene = api.scene(), rnd = E.rnd;
-    if (WD) { Q.land = new Uint8Array(W * H); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cg = cv.getContext('2d'), COL = { village: '#7fb04a', redwood: '#3f6b3a', thorn: '#4a5046', lava: '#4a3530', desert: '#e2c48a' };
+    if (WD) { Q.land = new Uint8Array(W * H); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cg = cv.getContext('2d'), COL = { village: '#7fb04a', redwood: '#3f6b3a', thorn: '#4a5046', lava: '#4a3530', desert: '#e2c48a', town: '#7fc25a' };
       cg.fillStyle = '#3f8fc4'; cg.fillRect(0, 0, W, H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL, L = WD.landAt(x, z); if (WD.walkable(x, z, 0)) Q.land[j * W + i] = 1; if (L.d > 0) { cg.fillStyle = COL[WD.isles[L.isle].biome]; cg.fillRect(i, j, 1, 1); } } Q.landImg = cv;
       // the world map picture (Thalrex, 2026-12-22: "Add world map"): every island in its own colours with sandy shores, shallows, bridges and the road, north at the top, 2 px per metre
       { const S = 2, B = WD.bounds, mw = Math.round((B.x1 - B.x0) * S), mh = Math.round((B.z0 - B.z1) * S), wc = document.createElement('canvas'); wc.width = mw; wc.height = mh; const wg = wc.getContext('2d'), im = wg.createImageData(mw, mh), d = im.data;
-        const LAND = { village: [126, 196, 92], redwood: [62, 112, 60], thorn: [84, 96, 86], lava: [78, 54, 50], desert: [232, 204, 140] }, SHORE = { village: [226, 208, 150], redwood: [170, 150, 104], thorn: [120, 118, 98], lava: [44, 36, 38], desert: [246, 226, 170] };
+        const LAND = { village: [126, 196, 92], redwood: [62, 112, 60], thorn: [84, 96, 86], lava: [78, 54, 50], desert: [232, 204, 140], town: [120, 200, 96] }, SHORE = { village: [226, 208, 150], redwood: [170, 150, 104], thorn: [120, 118, 98], lava: [44, 36, 38], desert: [246, 226, 170], town: [214, 208, 186] };
         const hs = (x, z) => { const q = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return q - Math.floor(q); };
         for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) { const x = B.x0 + (i + 0.5) / S, z = B.z1 + (j + 0.5) / S, L = WD.landAt(x, z), o = (j * mw + i) * 4; let c;
           if (L.d > 0) { const bio = WD.isles[L.isle].biome, a = LAND[bio], b = SHORE[bio], t = L.d < 2.2 ? 1 - L.d / 2.2 : 0, n = (hs(Math.floor(x / 3), Math.floor(z / 3)) - 0.5) * 14 + Math.min(10, L.d * 0.5); c = [a[0] + (b[0] - a[0]) * t + n, a[1] + (b[1] - a[1]) * t + n, a[2] + (b[2] - a[2]) * t + n * 0.6]; }
@@ -165,6 +165,8 @@ export function createSquads(api) {
         wg.putImageData(im, 0, 0); const WP = (x, z) => [(x - B.x0) * S, (z - B.z1) * S]; wg.lineCap = 'round'; wg.lineJoin = 'round';
         for (const [bx0, bz0, bx1, bz1, kind] of WD.bridges) { const [ax, ay] = WP(bx0, bz0), [cx, cy] = WP(bx1, bz1); wg.strokeStyle = '#4a3320'; wg.lineWidth = 7; wg.beginPath(); wg.moveTo(ax, ay); wg.lineTo(cx, cy); wg.stroke(); wg.strokeStyle = kind === 'stone' ? '#b9b6ad' : '#b98a55'; wg.lineWidth = 4.5; wg.beginPath(); wg.moveTo(ax, ay); wg.lineTo(cx, cy); wg.stroke(); }
         wg.strokeStyle = 'rgba(244,226,176,.95)'; wg.lineWidth = 3; wg.setLineDash([6, 4]); wg.beginPath(); for (let z = 4; z >= -api.LEN; z -= 2) { const [x, y] = WP(api.pathX(z), z); z === 4 ? wg.moveTo(x, y) : wg.lineTo(x, y); } wg.stroke(); wg.setLineDash([]);
+        if (WD.trails) { wg.strokeStyle = 'rgba(244,226,176,.8)'; wg.lineWidth = 2; wg.setLineDash([4, 4]); wg.beginPath(); for (const [ax, az, bx, bz] of WD.trails) { const [x0, y0] = WP(ax, az), [x1, y1] = WP(bx, bz); wg.moveTo(x0, y0); wg.lineTo(x1, y1); } wg.stroke(); wg.setLineDash([]); }
+        if (WD.townRoads) { wg.strokeStyle = 'rgba(150,150,164,.95)'; wg.lineWidth = 5; wg.beginPath(); for (const [ax, az, bx, bz] of WD.townRoads) { const [x0, y0] = WP(ax, az), [x1, y1] = WP(bx, bz); wg.moveTo(x0, y0); wg.lineTo(x1, y1); } wg.stroke(); }
         Q.worldImg = wc; Q.worldS = S; } }
     // three Seed Rot camps off the path, deeper = bigger
     ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([a, b, abs], i) => { const z = abs ? b : a, x = abs ? a : api.pathX(a) + b * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);

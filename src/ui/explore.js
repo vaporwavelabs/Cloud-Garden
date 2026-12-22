@@ -20,12 +20,13 @@
 import * as THREE from 'three';
 import { ELEMENTS, SHOP, maxHealth, itemIcon, itemName } from './garden-game.js';
 import { collect as collectAssets } from '../engine/assets.js';
-import { createWorld, worldHeight, worldStep, worldGuide, walkable, randLand, dryNear, landAt, BRIDGE_LIST, WORLD_LEN, NEST_SPOTS, BOUNDS, ISLES } from './world.js';
+import { createWorld, worldHeight, worldStep, worldGuide, walkable, randLand, dryNear, landAt, BRIDGE_LIST, WORLD_LEN, NEST_SPOTS, BOUNDS, ISLES, TRAILS } from './world.js';
 import { ensurePers, persLabel, persKnobs, grow, trustOf, addTrust, BAGS, BAG_ORDER, MEDS, bagSlots, bagUsed, bagRoom, bagAdd, bagCount, bagTake } from './personality.js';
 import { SEEDS, VITAS } from './sprouts.js';
 import { loadedCreatureClips } from '../creature/creature.js';
 import { createRTS } from './rts.js';
 import { createSquads } from './squad.js';
+import { TOWN_ROADS } from './town.js';
 import { createUiEdit } from './ui-edit.js';
 import { createBlueHouse, houseLevel } from './structures.js';
 import { showRunReport, closeRunReport } from './run-report.js';
@@ -1729,7 +1730,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const rts = createRTS({ ui, scene: () => scene, E: () => E, camera: () => camera, region: () => region, S, save: () => game.save(), height, pathX, LIFT, lead: () => lead(), alive: () => alive(), dist2,
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), say: (...a) => say(...a), blocked: (...a) => blocked(...a), esc });
-  const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, get LEN() { return LEN; }, nestSpots: () => (isWorld ? NEST_SPOTS : null), world: () => (isWorld ? { bounds: BOUNDS, isles: ISLES, bridges: BRIDGE_LIST(pathX), walkable: (x, z, r) => walkable(x, z, pathX, r), step: (px, pz, nx, nz) => worldStep(px, pz, nx, nz, pathX), guide: (x, z, tx, tz) => worldGuide(x, z, tx, tz, pathX), randLand: (rnd) => randLand(rnd, pathX), dryNear: (x, z) => dryNear(x, z, pathX), landAt } : null), lead: () => lead(), alive: () => alive(),
+  const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, get LEN() { return LEN; }, nestSpots: () => (isWorld ? NEST_SPOTS : null), world: () => (isWorld ? { townRoads: TOWN_ROADS, trails: TRAILS, bounds: BOUNDS, isles: ISLES, bridges: BRIDGE_LIST(pathX), walkable: (x, z, r) => walkable(x, z, pathX, r), step: (px, pz, nx, nz) => worldStep(px, pz, nx, nz, pathX), guide: (x, z, tx, tz) => worldGuide(x, z, tx, tz, pathX), randLand: (rnd) => randLand(rnd, pathX), dryNear: (x, z) => dryNear(x, z, pathX), landAt } : null), lead: () => lead(), alive: () => alive(),
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : null, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
   function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead(); if (UE) { UE.tick(); if (window.__uiEditNext && E.phase === 'play' && E.t > 1.5) { window.__uiEditNext = false; UE.open(true); } } { const hh = $('.hb-top').offsetHeight; if (hh && hh !== ui._hbh) { ui._hbh = hh; ui.style.setProperty('--hbh', hh + 'px'); } const pb = $('.hb-panel').offsetHeight; if (pb && pb !== ui._hbb) { ui._hbb = pb; ui.style.setProperty('--hbb', (pb + 8) + 'px'); } }

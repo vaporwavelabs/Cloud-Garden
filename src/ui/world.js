@@ -8,6 +8,7 @@
 // Each island is a section: its ground, scenery and landmarks are built when the leader comes near and destroyed
 // (GPU and page memory) once the leader is far away. Water and the bridges are always there (a few boxes).
 import * as THREE from 'three';
+import { buildTown, TOWN_ROADS } from './town.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -15,7 +16,7 @@ const vn = (() => { const h = (x, z) => { const s = Math.sin(x * 127.1 + z * 311
   return (x, z) => { const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi, u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf); return (h(xi, zi) * (1 - u) + h(xi + 1, zi) * u) * (1 - v) + (h(xi, zi + 1) * (1 - u) + h(xi + 1, zi + 1) * u) * v; }; })();
 
 export const WORLD_LEN = 262;   // the road ends at the tower in the Dune Sea
-export const BOUNDS = { x0: -82, x1: 90, z0: 18, z1: -286 };
+export const BOUNDS = { x0: -118, x1: 90, z0: 18, z1: -286 };
 export const ISLES = [
   { id: 'docks', name: 'Sprout Docks', icon: '⚓', biome: 'village', shapes: [[2, 2, 15, 12]] },
   { id: 'village', name: 'Village Green', icon: '🏘️', biome: 'village', shapes: [[6, -55, 30, 33]] },
@@ -23,6 +24,7 @@ export const ISLES = [
   { id: 'redwood', name: 'Redwood Grove', icon: '🌲', biome: 'redwood', shapes: [[-16, -143, 38, 43]] },
   { id: 'lava', name: 'Ember Fields', icon: '🌋', biome: 'lava', shapes: [[58, -135, 26, 44], [58, -188, 10, 16]] },
   { id: 'desert', name: 'Dune Sea', icon: '🏜️', biome: 'desert', shapes: [[4, -238, 76, 42]] },
+  { id: 'town', name: 'Big Back', icon: '🐰', biome: 'town', shapes: [[-90, -140, 21, 34]] },   // Thalrex's town of Big Back (town.js): west of the Redwood Grove, reached through the forest
 ];
 const BIOME = {
   village: { grass: ['#7fc25a', '#8fd06a', '#6fb34f'], path: '#d9c59a', rock: '#a3a39b', shore: '#d8c690', fog: '#cfe8d8', far: 52 },
@@ -30,12 +32,13 @@ const BIOME = {
   thorn: { grass: ['#3b423c', '#464c42', '#2f362f'], path: '#8a8370', rock: '#4a4852', shore: '#4a4a40', fog: '#8d93a3', far: 40 },
   lava: { grass: ['#2b2727', '#342d2b', '#211e1e'], path: '#6f655e', rock: '#2c2a30', shore: '#1a1718', fog: '#6a4038', far: 48 },
   desert: { grass: ['#e2c48a', '#d9b878', '#ecd29c'], path: '#cdb98f', rock: '#b59a6c', shore: '#e9d7a6', fog: '#ecd9b0', far: 56 },
+  town: { grass: ['#6fc04a', '#7fd05a', '#62b344'], path: '#9c9ca8', rock: '#a3a39b', shore: '#cfc9b4', fog: '#d6ecff', far: 56 },
 };
 // bridges: [x0, z0, x1, z1, kind]; the three on the main road are filled in from pathX by createWorld
-const SIDE_BRIDGES = [[-38, -47, -21, -51, 'wood'], [-50, -77, -39, -108, 'wood'], [19, -138, 35, -136, 'stone'], [27, -75, 42, -102, 'wood']];
+const SIDE_BRIDGES = [[-38, -47, -21, -51, 'wood'], [-50, -77, -39, -108, 'wood'], [19, -138, 35, -136, 'stone'], [27, -75, 42, -102, 'wood'], [-52.5, -153, -70.5, -153, 'wood']];
 const ROAD_GAPS = [[-7, -25], [-85, -103], [-183, -199]];
 // trails from the main road to the side bridges (coloured like the road)
-const TRAILS = [[-5, -50, -21, -51], [-55, -50, -38, -47], [-52, -62, -50, -77], [-39, -108, -8, -122], [3, -138, 19, -138], [35, -136, 58, -130], [2, -72, 27, -75], [42, -102, 56, -118], [58, -150, 58, -196], [58, -196, 20, -226]];
+export const TRAILS = [[-5, -50, -21, -51], [-55, -50, -38, -47], [-52, -62, -50, -77], [-39, -108, -8, -122], [3, -138, 19, -138], [35, -136, 58, -130], [2, -72, 27, -75], [42, -102, 56, -118], [58, -150, 58, -196], [58, -196, 20, -226], [4, -153, -52.5, -153]];
 /** Seed Rot camps, [x, z, 'abs']: one in the Thornmire, one in the grove, two in the Ember Fields, two in the dunes */
 export const NEST_SPOTS = [[-60, -40, 'abs'], [-36, -160, 'abs'], [48, -118, 'abs'], [46, -160, 'abs'], [-38, -232, 'abs'], [44, -244, 'abs']];
 
@@ -62,6 +65,7 @@ export function worldHeight(x, z, pathX) {
   let h = 0.72 + (vn(x * 0.08, z * 0.08) - 0.5) * 1.0 + (vn(x * 0.25 + 9, z * 0.25) - 0.5) * 0.3;
   if (b === 'desert') h += (Math.sin(x * 0.2 + z * 0.1) * 0.8 + Math.sin(z * 0.27 + x * 0.06) * 0.45) * smooth(2.5, 7, Math.abs(x - pathX(z))) * smooth(3, 10, L.d);
   if (b === 'lava') h = 0.5 + (h - 0.72) * 0.45;
+  if (b === 'town') h = 0.62 + (h - 0.72) * 0.12;
   h = -1.25 + (h + 1.25) * smooth(-3, 3.5, L.d);
   const bd = bridgeD(x, z, pathX); if (bd < 2.4) h = Math.max(h, 0.6 * smooth(2.4, 1.7, bd) + h * (1 - smooth(2.4, 1.7, bd)));
   return h;
@@ -86,7 +90,7 @@ export function createWorld({ scene, pathX, height, rng, colliders, inPlaza = ()
   const loaded = new Map(); let cur = -1, built = 0, dropped = 0; const BR = bridges(pathX);
   const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S3 = new THREE.Vector3(), E3 = new THREE.Euler();
   const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, flatShading: true, ...o });
-  const roadD = (x, z) => { let d = Math.abs(x - pathX(z)); if (z > 6 || z < -WORLD_LEN) d = 1e9; for (const [x0, z0, x1, z1] of TRAILS) d = Math.min(d, segDist(x, z, x0, z0, x1, z1) + 0.25); return d; };
+  const roadD = (x, z) => { let d = Math.abs(x - pathX(z)); if (z > 6 || z < -WORLD_LEN) d = 1e9; for (const [x0, z0, x1, z1] of TRAILS) d = Math.min(d, segDist(x, z, x0, z0, x1, z1) + 0.25); if (x < -60) for (const [x0, z0, x1, z1] of TOWN_ROADS) d = Math.min(d, segDist(x, z, x0, z0, x1, z1) - 1.0); return d; };
 
   // ---- always there: the water and the bridges
   const base = new THREE.Group(); base.name = 'world-base'; scene.add(base);
@@ -124,7 +128,7 @@ export function createWorld({ scene, pathX, height, rng, colliders, inPlaza = ()
         if (I.biome === 'redwood') tmp.lerp(dark, 0.3 * vn(x * 0.2, z * 0.2));
         if (I.biome === 'lava') { const c = Math.abs(vn(x * 0.16 + 3, z * 0.16) - 0.5), c2 = Math.abs(vn(x * 0.33, z * 0.33 + 7) - 0.5), crack = Math.max(1 - smooth(0, 0.03, c), (1 - smooth(0, 0.018, c2)) * 0.8) * smooth(2, 3.4, rd) * smooth(1, 4, dI);
           if (crack > 0.05) { tmp.lerp(crack > 0.7 ? lavaH : lavaC, Math.min(1, crack * 1.2)); y -= crack * 0.1; } else tmp.lerp(ash, 0.25 * vn(x * 0.9, z * 0.9)); }
-        if (edge > 0) { const stone = 0.85 + 0.15 * Math.sign(Math.sin(x * 4.1 + Math.sin(z * 3.3) * 1.5) * Math.sin(z * 3.7)); tmp.lerp(t2.copy(pc).multiplyScalar(stone), edge); }
+        if (edge > 0) { const stone = I.biome === 'town' ? 0.96 + 0.04 * vn(x * 2, z * 2) : 0.85 + 0.15 * Math.sign(Math.sin(x * 4.1 + Math.sin(z * 3.3) * 1.5) * Math.sin(z * 3.7)); tmp.lerp(t2.copy(pc).multiplyScalar(stone), edge); }
         tmp.lerp(shore, smooth(2.4, 0.2, dI));
         pos.setY(v, y); col[v * 3] = tmp.r; col[v * 3 + 1] = tmp.g; col[v * 3 + 2] = tmp.b; }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
@@ -169,6 +173,13 @@ export function createWorld({ scene, pathX, height, rng, colliders, inPlaza = ()
       scatter(40, (x, z) => { const c = fc[(rnd() * 4) | 0]; for (let j = 0; j < 8; j++) { const fx = x + (rnd() - 0.5) * 1.6, fz = z + (rnd() - 0.5) * 1.6; if (free(fx, fz, 0.2, 1.6)) fl.push({ x: fx, y: height(fx, fz) + 0.12, z: fz, sx: 0.09 + rnd() * 0.05, c }); } }, 0.8, 1.8);
       inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.6 }), fl, false);
       scatter(8, (x, z) => { for (let k = 0; k < 3; k++) rock(x + (rnd() - 0.5) * 2, z + (rnd() - 0.5) * 2, 0.5 + rnd() * 0.7); }, 2);
+    }
+
+    if (I.id === 'town') {
+      buildTown({ g, height, rnd, coll, keepOut, inst, shade });
+      const leaf = ['#4f9a3f', '#62ad4a', '#3f8636'].map((c) => new THREE.Color(c));
+      scatter(110, (x, z, y) => { const s = 0.75 + rnd() * 0.5; coll(x, z, 0.6 * s); trunks.push({ x, y: y + 0.9 * s, z, sx: 0.3 * s, sy: 1.8 * s, ry: rnd() * 6 }); const c = leaf[(rnd() * 3) | 0].clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.08);
+        for (let j = 0; j < 3; j++) crowns.push({ x: x + (rnd() - 0.5) * 1.0 * s, y: y + (2.4 + rnd() * 0.8) * s, z: z + (rnd() - 0.5) * 1.0 * s, sx: (1.05 + rnd() * 0.4) * s, sy: (0.95 + rnd() * 0.3) * s, sz: (1.05 + rnd() * 0.4) * s, ry: rnd() * 6, c }); }, 1.4, 3.6);
     }
 
     if (I.id === 'redwood') {
