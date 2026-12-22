@@ -12,6 +12,7 @@
 //    at its Sprout after a short while, as a new Lv 1 seed.
 // Runs on maps with R.battle (the 🧪 Battle Lab dev level). Nothing here is saved yet: it is a prototype.
 import * as THREE from 'three';
+import { createStripeJaw, STRIPE_JAW as BOSS } from './boss.js';
 import { SEEDS, seedMesh, animateSeed } from './rts.js';
 
 export const SQUAD_MAX = 10;
@@ -168,6 +169,10 @@ export function createSquads(api) {
         if (WD.trails) { wg.strokeStyle = 'rgba(244,226,176,.8)'; wg.lineWidth = 2; wg.setLineDash([4, 4]); wg.beginPath(); for (const [ax, az, bx, bz] of WD.trails) { const [x0, y0] = WP(ax, az), [x1, y1] = WP(bx, bz); wg.moveTo(x0, y0); wg.lineTo(x1, y1); } wg.stroke(); wg.setLineDash([]); }
         if (WD.townRoads) { wg.strokeStyle = 'rgba(150,150,164,.95)'; wg.lineWidth = 5; wg.beginPath(); for (const [ax, az, bx, bz] of WD.townRoads) { const [x0, y0] = WP(ax, az), [x1, y1] = WP(bx, bz); wg.moveTo(x0, y0); wg.lineTo(x1, y1); } wg.stroke(); }
         Q.worldImg = wc; Q.worldS = S; } }
+    // the boss prototype: Stripe Jaw roams the east meadow of the Village Green
+    if (WD) { const model = createStripeJaw(), [bx, bz] = BOSS.home; model.obj.position.set(bx, api.height(bx, bz), bz); model.obj.scale.setScalar(BOSS.scale); model.obj.visible = false; scene.add(model.obj);
+      const bc = document.createElement('canvas'); bc.width = 256; bc.height = 64; const bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(bc), depthTest: false, transparent: true, fog: false })); bar.scale.set(4.2, 1.05, 1); bar.position.y = 6.0; bar.renderOrder = 5; model.obj.add(bar);
+      Q.boss = { model, obj: model.obj, bar, bc, x: bx, z: bz, heading: 0, hp: BOSS.hp, max: BOSS.hp, mode: 'roam', mt: 0, cd: 2, t: 0, atk: 0, eaten: 0, lastHit: -99, pause: 2, goal: null, seen: false, dead: false, barKey: '' }; }
     // three Seed Rot camps off the path, deeper = bigger
     ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([a, b, abs], i) => { const z = abs ? b : a, x = abs ? a : api.pathX(a) + b * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
       const n = { i, x, z, obj, hp: 260 + i * 120, max: 260 + i * 120, dead: false, spawnT: 4, guards: [], r: 1.4 }; api.E().colliders.push(n.coll = { x, z, r: 1.3 }); Q.nests.push(n);
@@ -287,6 +292,7 @@ export function createSquads(api) {
     const lift = api.LIFT; dot(lift.x, lift.z, 6 * k, '#ffffff', '#7fd3ff');
     for (const c of Q.caches) if (c.seen && !c.taken) { const [px, py] = P(c.x, c.z); g.font = Math.round(18 * k) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CACHES[c.kind].icon, px, py); }
     for (const n of Q.nests) if (n.seen) { const [px, py] = P(n.x, n.z); g.fillStyle = n.dead ? '#8a8a8a' : '#2a2030'; g.beginPath(); g.arc(px, py, 10 * k, 0, 6.28); g.fill(); g.lineWidth = 3; g.strokeStyle = n.dead ? '#cfcfcf' : '#b6ff5c'; g.stroke(); g.font = Math.round(13 * k) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.dead ? '✖' : '☠', px, py + 1); }
+    if (Q.boss && Q.boss.seen) { const [px, py] = P(Q.boss.x, Q.boss.z); g.font = Math.round(20 * k) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.globalAlpha = Q.boss.dead ? 0.45 : 1; g.fillText('🦓', px, py); g.globalAlpha = 1; }
     for (const f of api.E().foes) if (!f.dead && f.obj.visible) dot(f.obj.position.x, f.obj.position.z, 3.5 * k, '#ff4a5e');
     for (const u of live()) dot(u.pos.x, u.pos.z, (Q.sel.has(u) ? 3.5 : 2.6) * k, u.sq.col, Q.sel.has(u) ? '#ffffff' : null);
     api.alive().forEach((m) => dot(m.pos.x, m.pos.z, (m === api.lead() ? 6 : 5) * k, m === api.lead() ? '#ffd24d' : '#ffffff', '#3b3355'));
@@ -326,6 +332,51 @@ export function createSquads(api) {
     const hit = () => { if (n.dead) return; n.hp -= dmg; n.flash = 0.2; n.obj.userData.hb.visible = true; giveXp(u, 1); api.dmgPop({ x: n.x, y: api.height(n.x, n.z), z: n.z }, 2.4, Math.round(dmg), roll > 0.85 ? 'y' : 'w'); if (n.hp <= 0) breakNest(n, u); };
     u.atkT = 0.35; if (u.type === 'pod') shoot(u.pos, { x: n.x, z: n.z }, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
   }
+  /** Stripe Jaw only loses life while BOSS.need or more soldiers are striking it together */
+  function hitBoss(u) {
+    const B = Q.boss; if (u.cd > 0 || !B || B.dead) return; u.cd = u.T.cd; u.bossT = Q.t; const roll = Math.random(), dmg = dmgOf(u) * (0.85 + roll * 0.3);
+    const hit = () => { if (B.dead) return; const n = live().filter((x) => !x.eaten && x.bossT > Q.t - 1.6).length, at = { x: B.x, y: api.height(B.x, B.z), z: B.z };
+      if (n >= BOSS.need) { B.hp -= dmg; B.lastHit = Q.t; B.flash = 0.2; giveXp(u, 1); api.dmgPop(at, 4.6, Math.round(dmg), roll > 0.85 ? 'y' : 'w'); if (B.hp <= 0) killBoss(u); }
+      else if ((B.popT || 0) < Q.t) { B.popT = Q.t + 0.7; api.dmgPop(at, 4.6, `${n}/${BOSS.need}`, 'm'); if ((B.tipT || 0) < Q.t) { B.tipT = Q.t + 9; api.toast(`🛡️ Stripe Jaw shrugs it off: ${BOSS.need} soldiers must attack together (${n} now)`, 2200); } } };
+    u.atkT = 0.35; if (u.type === 'pod') shoot(u.pos, { x: B.x, z: B.z }, '#b9e07a', hit); else { hit(); u.obj.userData.body.position.y = 0.42; }
+  }
+  function killBoss(u) {
+    const B = Q.boss; B.dead = true; B.hp = 0; B.mode = 'dead'; api.burst(B.x, api.height(B.x, B.z) + 2.5, B.z, '#ffffff', 40, 5); api.burst(B.x, api.height(B.x, B.z) + 2, B.z, '#22232a', 30, 4);
+    if (u) giveXp(u, 60); for (const x of live()) if (Math.hypot(x.pos.x - B.x, x.pos.z - B.z) < 14) giveXp(x, 30); api.coins(api.lead(), 150);
+    api.feed('🏆 Stripe Jaw is down! The soldiers cheer', 'grow'); api.toast('🏆 Stripe Jaw defeated!', 2600);
+  }
+  const bv = new THREE.Vector3();
+  function bossBar(B) { const key = Math.ceil(B.hp / B.max * 50) + ':' + B.atk + ':' + B.dead; if (key === B.barKey) return; B.barKey = key; const g = B.bc.getContext('2d'); g.clearRect(0, 0, 256, 64);
+    g.font = '900 22px Nunito, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = 'rgba(20,16,36,.9)'; const ok = B.atk >= BOSS.need, txt = B.dead ? 'Stripe Jaw · defeated' : `Stripe Jaw · ⚔ ${B.atk}/${BOSS.need}`; g.strokeText(txt, 128, 16); g.fillStyle = ok ? '#b6ff5c' : '#ffffff'; g.fillText(txt, 128, 16);
+    g.fillStyle = 'rgba(20,16,36,.85)'; g.fillRect(18, 34, 220, 18); g.fillStyle = ok ? '#ff5a6e' : '#9aa0b4'; g.fillRect(21, 37, 214 * Math.max(0, B.hp / B.max), 12); B.bar.material.map.needsUpdate = true; }
+  function bossTick(dt) {
+    const B = Q.boss; if (!B) return; B.t += dt; B.cd = Math.max(0, B.cd - dt); const o = B.obj;
+    if (B.dead) { B.model.animate(dt, 'dead'); bossBar(B); return; }
+    B.atk = live().filter((x) => !x.eaten && x.bossT > Q.t - 1.6).length; if (Q.t - B.lastHit > 6) B.hp = Math.min(B.max, B.hp + dt * 8);
+    if (B.eat) { const e = B.eat; e.t += dt; const k = Math.min(1, e.t / 0.4); e.u.obj.position.lerpVectors(e.from, B.model.mouth(bv), k); e.u.obj.scale.setScalar(1 - 0.6 * k);
+      if (k >= 1) { e.u.obj.scale.setScalar(1); e.u.eaten = false; fall(e.u, `😱 Stripe Jaw swallowed ${e.u.name} whole! A new seed regrows in ${REGROW}s`); B.eat = null; B.eaten++; B.mode = 'gulp'; B.mt = 0; } }
+    let moving = 0;
+    if (B.mode === 'bite') { B.mt += dt; const p = B.mt / 1.05; if (p >= 0.6 && !B.struck) { B.struck = true; bossBite(B); } if (p >= 1 && !B.eat) { B.mode = 'roam'; } B.model.animate(dt, 'bite', Math.min(1, p)); }
+    else if (B.mode === 'gulp') { B.mt += dt; B.model.animate(dt, 'gulp', Math.min(1, B.mt / 0.9)); if (B.mt >= 0.9) B.mode = 'roam'; }
+    else { // roam, or chase whoever is nearest
+      let tg = null, td = BOSS.sense; const home = Math.hypot(B.x - BOSS.home[0], B.z - BOSS.home[1]);
+      if (home < BOSS.leash) { for (const u of live()) { if (u.eaten) continue; const d = Math.hypot(u.pos.x - B.x, u.pos.z - B.z); if (d < td) { td = d; tg = u; } } for (const m of api.alive()) { const d = Math.hypot(m.pos.x - B.x, m.pos.z - B.z); if (d < td - 1) { td = d; tg = m; } } }
+      let gx = null, gz = 0, sp = BOSS.walk;
+      if (tg) { gx = tg.pos.x; gz = tg.pos.z; sp = BOSS.run; B.goal = null; if (td - BOSS.r < 1.5 && B.cd <= 0) { B.mode = 'bite'; B.mt = 0; B.struck = false; B.cd = BOSS.biteCd; B.heading = Math.atan2(gx - B.x, gz - B.z); gx = null; } else if (td - BOSS.r < 1.0) gx = null; }
+      else { B.pause -= dt; if (!B.goal && B.pause <= 0) { for (let k = 0; k < 8; k++) { const a = Math.random() * 6.283, r = 2 + Math.random() * BOSS.roam, x = BOSS.home[0] + Math.cos(a) * r, z = BOSS.home[1] + Math.sin(a) * r; if (WD.walkable(x, z, 2.5)) { B.goal = { x, z }; break; } } }
+        if (B.goal) { gx = B.goal.x; gz = B.goal.z; if (Math.hypot(gx - B.x, gz - B.z) < 0.8) { B.goal = null; B.pause = 2 + Math.random() * 3; gx = null; } } }
+      if (gx != null && B.mode !== 'bite') { const dx = gx - B.x, dz = gz - B.z, d = Math.hypot(dx, dz) || 1, want = Math.atan2(dx, dz); let da = want - B.heading; while (da > Math.PI) da -= 6.2832; while (da < -Math.PI) da += 6.2832; B.heading += da * Math.min(1, dt * 3);
+        const q = WD.step(B.x, B.z, B.x + Math.sin(B.heading) * sp * dt, B.z + Math.cos(B.heading) * sp * dt); for (const [ax, az, ar] of BOSS.avoid) { const ex = q.x - ax, ez = q.z - az, ed = Math.hypot(ex, ez); if (ed < ar && ed > 1e-3) { q.x = ax + ex / ed * ar; q.z = az + ez / ed * ar; } } moving = Math.hypot(q.x - B.x, q.z - B.z) / Math.max(dt, 1e-4); B.x = q.x; B.z = q.z; if (moving < 0.2 && !tg) { B.goal = null; B.pause = 1; } }
+      if (B.mode !== 'bite') B.model.animate(dt, moving > 0.25 ? 'walk' : 'idle', 0, sp); }
+    o.position.set(B.x, api.height(B.x, B.z) - 0.1, B.z); o.rotation.y = B.heading; B.bar.visible = B.seen; bossBar(B);
+  }
+  /** the bite lands: the nearest soldier in front is swallowed whole; a Sprout in reach is bitten and knocked back */
+  function bossBite(B) {
+    const fx = Math.sin(B.heading), fz = Math.cos(B.heading); let best = null, bd = BOSS.r + 2.4;
+    for (const u of live()) { if (u.eaten) continue; const dx = u.pos.x - B.x, dz = u.pos.z - B.z, d = Math.hypot(dx, dz); if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.3) { bd = d; best = u; } }
+    if (best) { best.eaten = true; best.vel.set(0, 0, 0); B.eat = { u: best, t: 0, from: best.obj.position.clone() }; api.burst(best.pos.x, api.height(best.pos.x, best.pos.z) + 0.6, best.pos.z, '#ffffff', 8, 2); return; }
+    for (const m of api.alive()) { const dx = m.pos.x - B.x, dz = m.pos.z - B.z, d = Math.hypot(dx, dz); if (d < BOSS.r + 2.2 && (dx * fx + dz * fz) / (d || 1) > 0.2) { api.hurtBy(m, BOSS.dmg, B.x, B.z); break; } }
+  }
   function breakNest(n, u) {
     n.dead = true; const sc = api.scene(); api.burst(n.x, api.height(n.x, n.z) + 1.5, n.z, '#b6ff5c', 30, 4); n.obj.userData.cloud.visible = false; n.obj.userData.glow.visible = false; n.obj.userData.hb.visible = false; n.obj.scale.set(1, 0.4, 1);
     if (u) giveXp(u, 30); for (const x of live()) if (Math.hypot(x.pos.x - n.x, x.pos.z - n.z) < 10) giveXp(x, 12);
@@ -354,6 +405,8 @@ export function createSquads(api) {
     let f = nearFoe(anchor && u.order === 'hold' ? anchor : u.pos, aggro) || nearFoe(u.pos, u.type === 'pod' ? u.T.range : 2.2);
     if (f && u.order === 'follow' && Math.hypot(f.obj.position.x - m.pos.x, f.obj.position.z - m.pos.z) > 9) f = null;   // followers don't run off
     if (f) { const fp = f.obj.position, d = Math.hypot(fp.x - u.pos.x, fp.z - u.pos.z); if (d > u.T.range + f.r * 0.6) steer(u, fp.x, fp.z, dt, 0.2); else { steer(u, u.pos.x, u.pos.z, dt); u.heading = Math.atan2(fp.x - u.pos.x, fp.z - u.pos.z); strike(u, f); } return; }
+    { const B = Q.boss; if (B && !B.dead && B.seen && u.order !== 'heal') { const d = Math.hypot(B.x - u.pos.x, B.z - u.pos.z) - BOSS.r, reach = u.order === 'attack' ? 18 : u.order === 'hold' ? 5 : 6.5;
+      if (d < reach && !(u.order === 'follow' && Math.hypot(B.x - m.pos.x, B.z - m.pos.z) > 13)) { if (d > u.T.range) steer(u, B.x, B.z, dt, 0.2); else { steer(u, u.pos.x, u.pos.z, dt); u.heading = Math.atan2(B.x - u.pos.x, B.z - u.pos.z); hitBoss(u); } return; } } }
     const n = nearNest(u.pos, u.order === 'attack' ? 6 : 2.5);
     if (n && n.seen) { const d = Math.hypot(n.x - u.pos.x, n.z - u.pos.z) - n.r; if (d > u.T.range) steer(u, n.x, n.z, dt, 0.2); else { steer(u, u.pos.x, u.pos.z, dt); u.heading = Math.atan2(n.x - u.pos.x, n.z - u.pos.z); hitNest(u, n); } return; }
     if (anchor) { const a = anchor.i / Math.max(1, anchor.n) * 6.28, r = anchor.n > 1 ? 1.1 + (anchor.i % 2) * 0.7 : 0; steer(u, anchor.x + Math.cos(a) * r, anchor.z + Math.sin(a) * r, dt, 0.3);
@@ -368,9 +421,9 @@ export function createSquads(api) {
     api.dmgPop({ x: u.pos.x, y: api.height(u.pos.x, u.pos.z), z: u.pos.z }, 1.0, Math.round(dmg), 'm');
     if (u.hp <= 0) fall(u);
   }
-  function fall(u) {
+  function fall(u, msg) {
     u.dead = true; u.hp = 0; u.regrow = REGROW; Q.fallen = (Q.fallen || 0) + 1; u.obj.visible = false; api.burst(u.pos.x, api.height(u.pos.x, u.pos.z) + 0.4, u.pos.z, '#c9a76a', 10, 2);
-    api.feed(`🥀 ${u.name} (Lv ${u.lv}) fell. A new seed regrows in ${REGROW}s`);
+    api.feed(msg || `🥀 ${u.name} (Lv ${u.lv}) fell. A new seed regrows in ${REGROW}s`);
   }
   function regrow(u, quiet) {
     const sq = u.sq, fresh = makeUnit(sq, u.type, u.slot, quiet); api.scene().remove(u.obj); sq.units[u.slot] = fresh;
@@ -388,7 +441,7 @@ export function createSquads(api) {
     if (!Q) return; const E = api.E(); if (!E || E.phase !== 'play') return; Q.t += dt;
     // squads follow the team: a Sprout who faints leaves its soldiers holding
     for (const [m, sq] of Q.squads) { for (const u of sq.units) {
-      if (u.dead) { u.regrow -= dt; if (u.regrow <= 0 && !m.out) regrow(u); continue; }
+      if (u.dead) { u.regrow -= dt; if (u.regrow <= 0 && !m.out) regrow(u); continue; } if (u.eaten) continue;
       if (WD && u.order === 'follow' && !m.out && Math.hypot(u.pos.x - m.pos.x, u.pos.z - m.pos.z) > 36) { const q = WD.dryNear(m.pos.x + (Math.random() - 0.5) * 3, m.pos.z + 1 + Math.random() * 2); u.pos.x = q.x; u.pos.z = q.z; u.vel.set(0, 0, 0); }   // left far behind in the wide world: hop back to the Sprout
       if (m.out && u.order === 'follow') { u.order = 'hold'; u.goal = { x: u.pos.x, z: u.pos.z, i: 0, n: 1 }; }
       unitTick(u, dt); const y = api.height(u.pos.x, u.pos.z), mv = Math.hypot(u.vel.x, u.vel.z) > 0.3;
@@ -398,6 +451,7 @@ export function createSquads(api) {
       if (ud.star.visible) ud.star.rotation.y += dt * 3; animateSeed(u, dt);
       if (u.order === 'heal') { u.hp = Math.min(u.max, u.hp + dt * (foeNear8(u) ? 3 : 7)); if (u.hp >= u.max) { u.order = 'follow'; api.feed(`💚 ${u.name} is healed and back in support`, 'grow'); sync(true); } }
       else if (!foeNear8(u)) u.hp = Math.min(u.max, u.hp + dt * 1.5); } }
+    bossTick(dt);
     // shots
     for (let i = Q.shots.length - 1; i >= 0; i--) { const s = Q.shots[i]; s.t += dt; const k = Math.min(1, s.t / s.life); s.m.position.set(s.x0 + (s.tx - s.x0) * k, s.y0 + (s.ty - s.y0) * k + Math.sin(k * Math.PI) * 0.8, s.z0 + (s.tz - s.z0) * k);
       if (k >= 1) { api.scene().remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); Q.shots.splice(i, 1); try { s.onHit(); } catch (e) {} } }
@@ -419,6 +473,7 @@ export function createSquads(api) {
     for (const [x, z, r] of eyes) reveal(x, z, r);
     const inView = (x, z, pad = 0) => eyes.some(([ex, ez, r]) => (ex - x) ** 2 + (ez - z) ** 2 < (r + pad) ** 2);
     for (const f of api.E().foes) if (!f.dead) f.obj.visible = inView(f.obj.position.x, f.obj.position.z, 1);
+    { const B = Q.boss; if (B) { const near = eyes.some(([ex, ez]) => (ex - B.x) ** 2 + (ez - B.z) ** 2 < 26 * 26); B.obj.visible = near || B.dead && B.seen; if (near && !B.seen && eyes.some(([ex, ez]) => (ex - B.x) ** 2 + (ez - B.z) ** 2 < 17 * 17)) { B.seen = true; api.feed('🦓 Stripe Jaw roams here. It swallows soldiers whole!', 'help'); api.toast(`🦓 Stripe Jaw! Only ${BOSS.need} or more soldiers attacking together can hurt it`, 2800); } } }
     for (const n of Q.nests) { if (!n.seen && seenAt(n.x, n.z)) { n.seen = true; n.obj.visible = true; api.feed('☠ Recon found a Seed Rot camp!', 'help'); api.toast('☠ Seed Rot camp spotted: it shows on the map', 1600); } }
     for (const c of Q.caches) if (!c.seen && seenAt(c.x, c.z)) { c.seen = true; c.obj.visible = true; api.feed(`${CACHES[c.kind].icon} Recon found a ${CACHES[c.kind].name}`, 'grow'); }
   }
@@ -430,12 +485,13 @@ export function createSquads(api) {
     else { api.coins(api.lead(), 25); api.toast('🪙 Coin stash: +25', 1400); }
     void units; api.feed(`${C.icon} ${who.name || 'A soldier'} took the ${C.name}: ${C.desc}`, 'grow');
   }
-  function finish() { if (!Q) return; for (const u of allUnits()) api.scene().remove(u.obj); Q = null; sync(); }
+  function finish() { if (!Q) return; for (const u of allUnits()) api.scene().remove(u.obj); if (Q.boss) { api.scene().remove(Q.boss.obj); Q.boss.bar.material.map.dispose(); Q.boss.bar.material.dispose(); Q.boss.model.dispose(); } Q = null; sync(); }
 
   /** heal every living soldier by a share of its health (the Healing Bloom summon); returns how many */
   function healAll(frac) { if (!Q) return 0; let n = 0; for (const sq of Q.squads.values()) for (const u of sq.units) if (!u.dead) { u.hp = Math.min(u.max, u.hp + u.max * frac); n++; } return n; }
   return { setup, tick, targetFor, hurtUnit, finish, healAll, active: () => !!Q,
     state: () => Q && { squads: [...Q.squads.values()].map((sq) => ({ who: sq.m.name, size: sq.size, units: sq.units.map((u) => ({ type: u.type, lv: u.lv, xp: u.xp, hp: Math.round(u.hp), dead: u.dead, order: u.order, x: +u.pos.x.toFixed(1), z: +u.pos.z.toFixed(1) })) })),
       picked: pickedUnits().length, seen: +(Q.fog.reduce((a, b) => a + b, 0) / Q.fog.length).toFixed(3), nests: Q.nests.map((n) => ({ seen: !!n.seen, dead: n.dead, hp: Math.round(n.hp), guards: n.guards.filter((f) => !f.dead).length, x: +n.x.toFixed(1), z: +n.z.toFixed(1) })), caches: Q.caches.map((c) => ({ kind: c.kind, seen: !!c.seen, taken: c.taken })), fallen: Q.fallen || 0 },
+    boss: () => (Q && Q.boss ? { hp: Math.round(Q.boss.hp), max: Q.boss.max, atk: Q.boss.atk, eaten: Q.boss.eaten, mode: Q.boss.mode, dead: Q.boss.dead, seen: Q.boss.seen, x: +Q.boss.x.toFixed(1), z: +Q.boss.z.toFixed(1), joints: Q.boss.model.joints() } : null),
     _Q: () => Q, order, pickGroup, saveGroup, toggleUnit, resize, revealAll: () => { if (Q) { Q.fog.fill(1); vision(); } }, fall: (u) => fall(u) };
 }
