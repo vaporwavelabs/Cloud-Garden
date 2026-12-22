@@ -285,6 +285,7 @@ export function createSquads(api) {
     const g = map.getContext('2d'), W = map.width, H = map.height, v = mapView(), sx = W / v.w, sz = H / v.h, P = WD ? (x, z) => [(x - v.x0) * sx, H - (v.z0 - z) * sz] : (x, z) => [(x - v.x0) * sx, (v.z0 - z) * sz];   // the world map has north (the Dune Sea) at the top, like the painting
     const big = map.classList.contains('big'), k = WD ? (big ? 1.35 : 1.5) : 1;
     g.fillStyle = '#7fb04a'; g.fillRect(0, 0, W, H); if (WD) { const S = Q.worldS, B = WD.bounds; g.imageSmoothingEnabled = true; g.drawImage(Q.worldImg, (v.x0 - B.x0) * S, (v.z0 - v.h - B.z1) * S, v.w * S, v.h * S, 0, 0, W, H); }
+    else if (api.grid && api.grid()) { g.fillStyle = '#8b8a86'; g.fillRect(0, 0, W, H); g.strokeStyle = '#3c3d42'; g.lineWidth = Math.max(2, 0.5 * sx); g.lineCap = 'square'; g.beginPath(); for (const [x1, z1, x2, z2] of api.grid().walls) { const [ax, ay] = P(x1, z1), [bx, by] = P(x2, z2); g.moveTo(ax, ay); g.lineTo(bx, by); } g.stroke(); }
     else { g.strokeStyle = '#e0c890'; g.lineWidth = 7; g.beginPath(); for (let z = v.z0; z >= v.z0 - v.h; z -= 2) { const [x, y] = P(api.pathX(z), z); z === v.z0 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); }
     // fog
     g.fillStyle = WD ? 'rgba(30,28,52,.3)' : '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - (WD ? j + 1 : j) * CELL); if (WD) { const xa = Math.round(x), ya = Math.round(y); g.fillRect(xa, ya, Math.round(x + CELL * sx) - xa, Math.round(y + CELL * sz) - ya); } else g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
@@ -314,7 +315,7 @@ export function createSquads(api) {
     v2.set(mx * spd, 0, mz * spd); u.vel.lerp(v2, 1 - Math.exp(-dt * 8));
     let nx = u.pos.x + u.vel.x * dt, nz = u.pos.z + u.vel.z * dt;
     for (const c of api.E().colliders) { const cx = nx - c.x, cz = nz - c.z, cd = Math.hypot(cx, cz), rr = c.r + 0.25; if (cd < rr && cd > 1e-4) { nx = c.x + cx / cd * rr; nz = c.z + cz / cd * rr; } }
-    if (WD) { const q = WD.step(u.pos.x, u.pos.z, nx, nz); nx = q.x; nz = q.z; } else { nx = Math.max(api.pathX(nz) - 15, Math.min(api.pathX(nz) + 15, nx)); nz = Math.max(-api.LEN + 1, Math.min(5, nz)); } u.pos.x = nx; u.pos.z = nz;
+    if (WD) { const q = WD.step(u.pos.x, u.pos.z, nx, nz); nx = q.x; nz = q.z; } else { { const hw = api.grid && api.grid() ? api.grid().half : 15; nx = Math.max(api.pathX(nz) - hw, Math.min(api.pathX(nz) + hw, nx)); } nz = Math.max(-api.LEN + 1, Math.min(5, nz)); } u.pos.x = nx; u.pos.z = nz;
     if (Math.hypot(u.vel.x, u.vel.z) > 0.2) u.heading = Math.atan2(u.vel.x, u.vel.z);
     return d;
   }
@@ -391,7 +392,7 @@ export function createSquads(api) {
   /** the nearest fogged cell to scout, a little ahead of the scout and spread between scouts. */
   function reconGoal(u) {
     let best = null; const W = Q.fogW;
-    for (let j = 0; j < Q.fogH; j += 2) for (let i = 0; i < W; i += 2) { if (Q.fog[j * W + i]) continue; const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL; if (WD ? !Q.land[j * W + i] : (Math.abs(x - api.pathX(z)) > 14 || z < -api.LEN + 2 || z > 5)) continue;
+    for (let j = 0; j < Q.fogH; j += 2) for (let i = 0; i < W; i += 2) { if (Q.fog[j * W + i]) continue; const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL; if (WD ? !Q.land[j * W + i] : (Math.abs(x - api.pathX(z)) > (api.grid && api.grid() ? api.grid().half + 1 : 14) || z < -api.LEN + 2 || z > 5)) continue;
       let d = Math.hypot(x - u.pos.x, z - u.pos.z); for (const o of live()) if (o !== u && o.reconGoal) { const od = Math.hypot(o.reconGoal.x - x, o.reconGoal.z - z); if (od < 8) d += (8 - od) * 2; } if (!best || d < best.d) best = { x, z, d }; }
     return best;
   }
