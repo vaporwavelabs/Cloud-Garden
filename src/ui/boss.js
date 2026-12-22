@@ -19,8 +19,13 @@ function hideMaterial() {
       float sjN = fract(sin(dot(floor(vSP * 34.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453), sjN2 = fract(sin(dot(floor(vSP * 9.0), vec3(39.346, 11.135, 83.155))) * 24634.6345);
       float sjBand = sin(6.2832 * vSJ.x) + (sjN - 0.5) * 0.3 + (sjN2 - 0.5) * 0.12 + 0.1, sjDark = smoothstep(-0.05, 0.05, sjBand);
       vec3 sjHide = mix(vec3(0.84, 0.86, 0.88) - sjN2 * 0.04, vec3(0.008, 0.009, 0.012) + sjN * 0.035, sjDark), sjPale = vec3(0.78, 0.8, 0.83) - sjN2 * 0.03, sjRed = vec3(0.16, 0.022, 0.03) + sjN2 * 0.03;
-      diffuseColor.rgb = vSJ.y < 0.0 ? mix(sjHide, vec3(0.05, 0.052, 0.06), clamp(-vSJ.y * 2.0, 0.0, 1.0)) : vSJ.y < 0.5 ? mix(sjHide, sjPale, vSJ.y * 2.0) : mix(sjPale, sjRed, (vSJ.y - 0.5) * 2.0);
-      roughnessFactorSJ = vSJ.y > 0.75 ? 0.3 : 0.72;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = roughnessFactorSJ;').replace('void main() {', 'float roughnessFactorSJ = 0.7;\nvoid main() {');
+      float sjRib = smoothstep(0.2, 1.0, sin(6.2832 * vSJ.x));
+      if (vSJ.y > 4.5) diffuseColor.rgb = vec3(0.035, 0.035, 0.045) + sjN2 * 0.02;                                   // claws
+      else if (vSJ.y > 3.5) diffuseColor.rgb = mix(vec3(0.33, 0.33, 0.37), vec3(0.2, 0.2, 0.24), sjRib);               // back spikes
+      else if (vSJ.y > 2.5) diffuseColor.rgb = mix(vec3(0.84, 0.8, 0.81), vec3(0.6, 0.5, 0.54), sjRib);                 // fins, with darker ribs
+      else if (vSJ.y > 1.5) diffuseColor.rgb = mix(vec3(0.9, 0.5, 0.3), vec3(0.95, 0.7, 0.5), clamp(vSP.y + 0.5, 0.0, 1.0)) - sjN2 * 0.03;   // teeth, paler at the tip
+      else diffuseColor.rgb = vSJ.y < 0.0 ? mix(sjHide, vec3(0.05, 0.052, 0.06), clamp(-vSJ.y * 2.0, 0.0, 1.0)) : vSJ.y < 0.5 ? mix(sjHide, sjPale, vSJ.y * 2.0) : mix(sjPale, sjRed, (vSJ.y - 0.5) * 2.0);
+      roughnessFactorSJ = vSJ.y > 4.5 ? 0.35 : vSJ.y > 2.5 ? 0.6 : vSJ.y > 0.75 ? 0.3 : 0.72;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = roughnessFactorSJ;').replace('void main() {', 'float roughnessFactorSJ = 0.7;\nvoid main() {');
   };
   return m;
 }
@@ -91,8 +96,8 @@ export function createStripeJaw() {
   for (const sd of [-1, 1]) { const ex = sd * 1.5, ey = 0.85, ez = HZ + 0.25;   // the eye: a glossy ball with one highlight, in a dark wrinkled socket under a heavy lid
     head.add(sph(socket, 0.2, 0.46, 0.5, ex, ey, ez, plain)); head.add(sph(black, 0.26, 0.26, 0.26, ex + sd * 0.06, ey, ez + 0.02, plain)); head.add(sph(glint, 0.04, 0.04, 0.04, ex + sd * 0.27, ey + 0.1, ez + 0.1, plain));
     const lid = sph(pale, 0.2, 0.16, 0.46, ex + sd * 0.06, ey + 0.3, ez, plain); lid.rotation.x = 0.2; head.add(lid);
-    const ear = sph(fin, 0.4, 0.05, 1.15, sd * 2.2, 1.35, HZ - 1.0, plain); ear.rotation.set(0.55, sd * 0.55, sd * 0.25); head.add(ear);   // long feathery ear fin sweeping back
-    const cheek = sph(fin, 0.06, 0.8, 0.52, sd * 1.72, -0.75, HZ - 0.25, plain); cheek.rotation.set(0.35, 0, sd * 0.3); jaw.add(cheek);       // broad ribbed fin under the mouth corner
+    const ear = sph(fin, 0.5, 0.05, 1.3, sd * 2.15, 1.3, HZ - 1.05, plain); ear.rotation.set(0.2, sd * 0.5, sd * 1.1); ear.userData.k = 'earfin'; head.add(ear);   // long feathery ear fin sweeping back
+    const cheek = sph(fin, 0.06, 0.8, 0.52, sd * 1.72, -0.75, HZ - 0.25, plain); cheek.rotation.set(0.35, 0, sd * 0.3); cheek.userData.k = 'cheekfin'; jaw.add(cheek);       // broad ribbed fin under the mouth corner
     const bar = sph(black, 0.025, 0.24, 0.07, sd * 1.52, -0.42, HZ + 0.95, plain); bar.rotation.z = -sd * 0.42; jaw.add(bar); }                   // the short dark bar on the chin
   // sculpted folds: soft rolls under the jaw and down the chest
   for (let k = 0; k < 4; k++) body.add(sph(pale, 1.7 - k * 0.1, 0.36, 1.0 - k * 0.08, 0, -0.55 - k * 0.3, 1.75 - k * 0.3, plain));
@@ -109,9 +114,14 @@ export function createStripeJaw() {
   // swap the rough code-built hide for the sculpted parts once they have loaded (teeth, eyes, fins, spikes, claws and tail stay)
   let gone = false, sculpted = false; const hideMat = hideMaterial();
   loadSculpt().then((parts) => { if (!parts || gone) return; const put = (grp, geo, sc = 1) => { const m = new THREE.Mesh(geo, hideMat); m.castShadow = m.receiveShadow = true; m.userData.shared = true; m.scale.setScalar(sc); grp.add(m); };
+    // the small parts take the place, turn and stretch of the simple shapes they replace
+    const swap = (c, geo, fat = 1, tall = 1, dy = 0, dz = 0) => { if (!geo) return; const m = new THREE.Mesh(geo, hideMat); m.position.copy(c.position); m.position.y += dy; m.position.z += dz; m.rotation.copy(c.rotation); m.scale.set(c.scale.x * fat, c.scale.y * tall, c.scale.z * fat); m.castShadow = m.receiveShadow = true; m.userData.shared = true; c.parent.add(m); c.visible = false; };
+    const olds = []; root.traverse((o) => { if (o.isMesh) olds.push(o); });
+    for (const c of olds) { if (c.material === tooth) swap(c, parts.tooth, 1.55); else if (c.material === claw) swap(c, parts.claw, 1.5, 1.35, 0.08, 0.14); else if (c.material === grey) swap(c, parts.spike, 1.7, 2.0, 0.28, 0);
+      else if (c.material === fin) swap(c, c.userData.k ? parts[c.userData.k] : parts.tailfin); else if (c.material === skin && tail.includes(c.parent)) swap(c, parts.tailseg); }
     for (const c of [...body.children]) if (c.isMesh && (c.material === skin || c.material === pale)) c.visible = false;
     for (const c of [...head.children, ...jaw.children]) if (c.isMesh && (c.geometry === domeGeo || c.geometry === bowlGeo || c.geometry === rimGeo)) c.visible = false;
-    for (const L of legs) { for (const c of L.children) if (c.isMesh && c.material !== claw) c.visible = false; put(L, parts.leg); }
+    for (const L of legs) { for (const c of L.children) if (c.isMesh && !c.userData.shared) c.visible = false; put(L, parts.leg); }
     put(body, parts.body); put(head, parts.head); put(jaw, parts.jaw); sculpted = true; });
 
   const J = { hx: 0, hy: 0, jaw: 0.14, by: BY, bz: 0, br: 0, bs: 1, roll: 0 }, legA = [0, 0, 0, 0]; let t = 0, ph = 0;

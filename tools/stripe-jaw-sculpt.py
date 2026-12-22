@@ -57,6 +57,26 @@ def leg(p):
     paw = ell(p, (0, -1.2, 0.2), (0.95, 0.36, 1.1)); toes = union([ell(p, (k * 0.37, -1.22, 1.02), (0.25, 0.27, 0.36)) for k in (-1.5, -0.5, 0.5, 1.5)], 0.06)
     return smin(smin(rolls, paw, 0.1), toes, 0.08) + 0.01 * noise(p, 4, 5)
 
+# ---- small parts, each shaped inside the unit box of the simple shape it replaces in boss.js (a cone 1 wide and 1 tall with its
+# tip up, or a ball of radius 1), so the game can drop them in with the same position, turn and stretch ----
+def horn(p, bend, power, ribs=0.0, tipr=0.03):
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]; t = np.clip(y + 0.5, 0, 1); r = (1 - t) ** power * 0.95 + tipr; a = np.arctan2(x, z - bend * t * t)
+    d = np.sqrt(x ** 2 + (z + bend * t * t) ** 2) - r * (1 + ribs * np.cos(a * 7)); return smax(smax(d, -(y + 0.5), 0.04), y - 0.52, 0.05) * 0.6
+def tooth(p): return horn(p, 0.28, 0.85)
+def claw(p): return horn(p, 0.45, 0.7)
+def spike(p): return horn(p, 0.7, 0.75, 0.07)
+def tailfin(p):
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]; t = np.clip(y + 0.5, 0, 1); w = 0.25 + 0.75 * np.sin(np.clip(t, 0, 1) * 2.6) ** 0.8; a = np.arctan2(z, t + 0.25)
+    d = np.sqrt((x / (0.7 + 0.3 * np.cos(a * 11))) ** 2 + (z / w) ** 2 * 0 + 0) - 1.0; d = np.maximum(d * 0.5, (np.abs(z) - w) * 0.6); return smax(smax(d, -(y + 0.5), 0.04), y - 0.5, 0.06)
+def earfin(p):
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]; w = np.clip(1 - z * z, 0, 1) ** 0.75 * (0.72 + 0.28 * z) + 1e-3; rib = 0.62 + 0.38 * np.cos(x / w * 9.5)
+    return (np.sqrt((x / w) ** 2 + (y / rib) ** 2 * 0.9 + 1e-9) - 1.0) * 0.35 + np.clip(np.abs(z) - 0.98, 0, 1)
+def cheekfin(p):
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]; t = np.clip((1 - y) / 2, 0, 1); w = np.sin(np.clip(t, 0, 1) * 2.75) ** 0.7 * 0.98 + 1e-3; a = np.arctan2(z, 1.25 - y); rib = 0.6 + 0.4 * np.cos(a * 17)
+    return (np.sqrt((z / w) ** 2 + (x / rib) ** 2 * 0.9 + 1e-9) - 1.0) * 0.35 + np.clip(np.abs(y) - 0.98, 0, 1)
+def tailseg(p):
+    d = ell(p, (0, 0, 0), (1, 1, 1)); return d + 0.035 * np.sin(p[..., 2] * 9 + np.arctan2(p[..., 0], p[..., 1]) * 0 + 1.2 * noise(p, 1.5, 6)) + 0.015 * noise(p, 4, 8)
+
 def mesh(fn, lo, hi, h):
     ax = [np.arange(lo[i], hi[i] + h, h) for i in range(3)]; P = np.stack(np.meshgrid(*ax, indexing='ij'), -1).astype(np.float32); r = fn(P); d = r[0] if isinstance(r, tuple) else r
     v, f, n, _ = measure.marching_cubes(d, 0.0, spacing=(h, h, h)); return v + np.array(lo), f
@@ -70,6 +90,9 @@ def to_blender(name, v, f, target):
     for p in me2.polygons: p.use_smooth = True
     return ob
 
+# stripe phase and what-it-is for the small parts: 2 tooth, 3 fin (phase = rib pattern), 4 back spike, 5 claw, 0 striped hide
+SMALL = { 'tooth': lambda x, y, z: (0.0, 2.0), 'claw': lambda x, y, z: (0.0, 5.0), 'spike': lambda x, y, z: (np.arctan2(x, z) * 7 / 6.2832, 4.0), 'tailfin': lambda x, y, z: (np.arctan2(z, y + 0.75) * 11 / 6.2832, 3.0),
+          'earfin': lambda x, y, z: (x / (np.clip(1 - z * z, 0, 1) ** 0.75 * (0.72 + 0.28 * z) + 1e-3) * 9.5 / 6.2832, 3.0), 'cheekfin': lambda x, y, z: (np.arctan2(z, 1.25 - y) * 17 / 6.2832, 3.0), 'tailseg': lambda x, y, z: (z * 0.5 + 0.2 + 0.05 * np.sin(np.arctan2(x, y) * 2), 0.0) }
 def paint(ob, kind):
     me = ob.data; v = np.array([p.co[:] for p in me.vertices]); n = np.array([p.normal[:] for p in me.vertices]); x, y, z = v[:, 0], v[:, 1], v[:, 2]
     if kind == 'body':
@@ -81,12 +104,16 @@ def paint(ob, kind):
         eye = np.linalg.norm(np.stack([np.abs(x), y, z], 1) - np.array([1.5, 0.85, 0.85]), axis=1); reg = np.where(eye < 0.5, np.minimum(reg, 0.0) - np.clip((0.5 - eye) / 0.12, 0, 1) * 0.5, reg)   # negative: the dark eye socket
     elif kind == 'jaw':
         _, cav = jaw(v); inside = np.clip((0.1 - cav) / 0.1, 0, 1); phi = np.zeros(len(v)); reg = 0.5 + 0.5 * inside
+    elif kind in SMALL:
+        phi, r0 = SMALL[kind](x, y, z); reg = np.full(len(v), r0) if np.isscalar(r0) else r0; phi = np.zeros(len(v)) + phi
     else:
         ang = np.arctan2(x, z); phi = y * 1.25 + 0.07 * np.sin(ang * 2 + y * 3); reg = 0.5 * np.clip((-y - 0.98) / 0.12, 0, 1)
     uv = me.uv_layers.new(name='UVMap'); li = np.array([l.vertex_index for l in me.loops]); d = np.stack([phi[li], reg[li]], 1).astype(np.float32).ravel(); uv.data.foreach_set('uv', d)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-specs = [('body', body, (-2.6, -2.2, -3.0), (2.6, 2.6, 3.0), 0.055, 26000), ('head', head, (-2.4, -0.5, -1.4), (2.4, 2.3, 2.6), 0.04, 18000), ('jaw', jaw, (-2.2, -1.9, -1.3), (2.2, 0.5, 2.7), 0.04, 12000), ('leg', leg, (-1.3, -1.8, -1.3), (1.3, 0.7, 1.7), 0.04, 4500)]
+specs = [('body', body, (-2.6, -2.2, -3.0), (2.6, 2.6, 3.0), 0.055, 26000), ('head', head, (-2.4, -0.5, -1.4), (2.4, 2.3, 2.6), 0.04, 18000), ('jaw', jaw, (-2.2, -1.9, -1.3), (2.2, 0.5, 2.7), 0.04, 12000), ('leg', leg, (-1.3, -1.8, -1.3), (1.3, 0.7, 1.7), 0.04, 4500),
+         ('tooth', tooth, (-1.2, -0.7, -1.4), (1.2, 0.7, 1.2), 0.035, 260), ('claw', claw, (-1.2, -0.7, -1.6), (1.2, 0.7, 1.2), 0.035, 200), ('spike', spike, (-1.3, -0.7, -1.9), (1.3, 0.7, 1.3), 0.035, 420), ('tailfin', tailfin, (-1.3, -0.7, -1.3), (1.3, 0.7, 1.3), 0.03, 700),
+         ('earfin', earfin, (-1.2, -1.2, -1.2), (1.2, 1.2, 1.2), 0.03, 1400), ('cheekfin', cheekfin, (-1.2, -1.2, -1.2), (1.2, 1.2, 1.2), 0.03, 1400), ('tailseg', tailseg, (-1.3, -1.3, -1.3), (1.3, 1.3, 1.3), 0.04, 1400)]
 for name, fn, lo, hi, h, target in specs:
     v, f = mesh(fn, lo, hi, h); ob = to_blender(name, v, f, target); paint(ob, name); print(name, 'raw tris', len(f), 'kept', len(ob.data.polygons), 'verts', len(ob.data.vertices), flush=True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_yup=False, export_apply=True, export_materials='NONE', export_normals=True, export_texcoords=True)
