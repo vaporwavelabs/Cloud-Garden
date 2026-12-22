@@ -172,7 +172,7 @@ export function createSquads(api) {
     // the boss prototype: Stripe Jaw roams the east meadow of the Village Green
     if (WD) { const model = createStripeJaw(), [bx, bz] = BOSS.home; model.obj.position.set(bx, api.height(bx, bz), bz); model.obj.scale.setScalar(BOSS.scale); model.obj.visible = false; scene.add(model.obj);
       const bc = document.createElement('canvas'); bc.width = 256; bc.height = 64; const bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(bc), depthTest: false, transparent: true, fog: false })); bar.scale.set(4.2, 1.05, 1); bar.position.y = 6.0; bar.renderOrder = 5; model.obj.add(bar);
-      Q.boss = { model, obj: model.obj, bar, bc, x: bx, z: bz, heading: 0, hp: BOSS.hp, max: BOSS.hp, mode: 'roam', mt: 0, cd: 2, t: 0, atk: 0, eaten: 0, lastHit: -99, pause: 2, goal: null, seen: false, dead: false, barKey: '' }; }
+      Q.boss = { model, obj: model.obj, bar, bc, x: bx, z: bz, heading: 0, hp: BOSS.hp, max: BOSS.hp, mode: 'roam', mt: 0, cd: 2, t: 0, atk: 0, eaten: 0, belly: [], escaped: 0, lost: 0, lastHit: -99, pause: 2, goal: null, seen: false, dead: false, barKey: '' }; }
     // three Seed Rot camps off the path, deeper = bigger
     ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([a, b, abs], i) => { const z = abs ? b : a, x = abs ? a : api.pathX(a) + b * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
       const n = { i, x, z, obj, hp: 260 + i * 120, max: 260 + i * 120, dead: false, spawnT: 4, guards: [], r: 1.4 }; api.E().colliders.push(n.coll = { x, z, r: 1.3 }); Q.nests.push(n);
@@ -343,7 +343,7 @@ export function createSquads(api) {
   }
   function bossSnd(kind) { const B = Q.boss, l = api.lead && api.lead(); if (!B || !l || !api.audio) return; const d = Math.hypot(l.pos.x - B.x, l.pos.z - B.z); if (d > 30) return; const c = api.audio(); if (c) { jawSound(c, kind, (kind === 'step' ? 0.7 : 1) * (1 - d / 30)); B.snd = (B.snd || 0) + 1; } }
   function killBoss(u) { bossSnd('die');
-    const B = Q.boss; B.dead = true; B.hp = 0; B.mode = 'dead'; api.burst(B.x, api.height(B.x, B.z) + 2.5, B.z, '#ffffff', 40, 5); api.burst(B.x, api.height(B.x, B.z) + 2, B.z, '#22232a', 30, 4);
+    const B = Q.boss; if (B.eat) { spit(B, B.eat.u); B.eat = null; } for (const e of B.belly.splice(0)) { spit(B, e.u); B.escaped++; api.feed(`🧗 ${e.u.name} tumbled out of Stripe Jaw!`, 'grow'); } B.dead = true; B.hp = 0; B.mode = 'dead'; api.burst(B.x, api.height(B.x, B.z) + 2.5, B.z, '#ffffff', 40, 5); api.burst(B.x, api.height(B.x, B.z) + 2, B.z, '#22232a', 30, 4);
     if (u) giveXp(u, 60); for (const x of live()) if (Math.hypot(x.pos.x - B.x, x.pos.z - B.z) < 14) giveXp(x, 30); api.coins(api.lead(), 150);
     api.feed('🏆 Stripe Jaw is down! The soldiers cheer', 'grow'); api.toast('🏆 Stripe Jaw defeated!', 2600);
   }
@@ -356,7 +356,8 @@ export function createSquads(api) {
     if (B.dead) { B.model.animate(dt, 'dead'); bossBar(B); return; }
     B.atk = live().filter((x) => !x.eaten && x.bossT > Q.t - 1.6).length; if (Q.t - B.lastHit > 6) B.hp = Math.min(B.max, B.hp + dt * 8);
     if (B.eat) { const e = B.eat; e.t += dt; const k = Math.min(1, e.t / 0.4); e.u.obj.position.lerpVectors(e.from, B.model.mouth(bv), k); e.u.obj.scale.setScalar(1 - 0.6 * k);
-      if (k >= 1) { e.u.obj.scale.setScalar(1); e.u.eaten = false; fall(e.u, `😱 Stripe Jaw swallowed ${e.u.name} whole! A new seed regrows in ${REGROW}s`); B.eat = null; B.eaten++; B.mode = 'gulp'; B.mt = 0; bossSnd('gulp'); } }
+      if (k >= 1) { e.u.obj.scale.setScalar(1); e.u.obj.visible = false; B.belly.push({ u: e.u, c: 0 }); api.feed(`😱 Stripe Jaw swallowed ${e.u.name} whole! ${e.u.name} is climbing back out…`, 'help'); B.eat = null; B.eaten++; B.mode = 'gulp'; B.mt = 0; bossSnd('gulp'); } }
+    bellyTick(B, dt);
     let moving = 0;
     if (B.mode === 'bite') { B.mt += dt; const p = B.mt / 1.05; if (p >= 0.6 && !B.struck) { B.struck = true; bossBite(B); } if (p >= 1 && !B.eat) { B.mode = 'roam'; } B.model.animate(dt, 'bite', Math.min(1, p)); }
     else if (B.mode === 'gulp') { B.mt += dt; B.model.animate(dt, 'gulp', Math.min(1, B.mt / 0.9)); if (B.mt >= 0.9) B.mode = 'roam'; }
@@ -373,6 +374,13 @@ export function createSquads(api) {
     o.position.set(B.x, api.height(B.x, B.z) - 0.1, B.z); o.rotation.y = B.heading; B.bar.visible = B.seen; bossBar(B);
   }
   /** the bite lands: the nearest soldier in front is swallowed whole; a Sprout in reach is bitten and knocked back */
+  // A swallowed soldier climbs back up the throat. The belly wears it down meanwhile, so a healthy soldier gets out and a badly hurt one does not.
+  // Hurting Stripe Jaw (7 or more attackers) makes the climb faster.
+  function spit(B, u, hurtTo) { const fx = Math.sin(B.heading), fz = Math.cos(B.heading), x = B.x + fx * (BOSS.r + 1.3), z = B.z + fz * (BOSS.r + 1.3); u.eaten = false; u.obj.visible = true; u.obj.scale.setScalar(1); u.pos.x = x; u.pos.z = z; u.obj.position.set(x, api.height(x, z), z); u.vel.set(fx * 3, 0, fz * 3); if (hurtTo != null) u.hp = hurtTo; api.burst(x, api.height(x, z) + 0.8, z, '#ffe9a8', 10, 2.4); }
+  function bellyTick(B, dt) { for (let i = B.belly.length - 1; i >= 0; i--) { const e = B.belly[i], u = e.u; if (u.dead) { B.belly.splice(i, 1); continue; }
+      e.c += dt / BOSS.climb * (Q.t - B.lastHit < 1.5 ? 1.8 : 1); u.hp -= u.max * BOSS.digest * dt;
+      if (u.hp <= 0) { B.belly.splice(i, 1); u.eaten = false; u.obj.visible = true; u.hp = 0; B.lost++; fall(u, `💀 ${u.name} could not climb out of Stripe Jaw. A new seed regrows in ${REGROW}s`); }
+      else if (e.c >= 1) { B.belly.splice(i, 1); spit(B, u); B.escaped++; bossSnd('gulp'); api.feed(`🧗 ${u.name} climbed out of Stripe Jaw!`, 'grow'); api.pop && api.pop(u.pos.x, u.pos.z, 'Escaped!'); } } }
   function bossBite(B) {
     const fx = Math.sin(B.heading), fz = Math.cos(B.heading); let best = null, bd = BOSS.r + 2.4;
     for (const u of live()) { if (u.eaten) continue; const dx = u.pos.x - B.x, dz = u.pos.z - B.z, d = Math.hypot(dx, dz); if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.3) { bd = d; best = u; } }
@@ -494,6 +502,6 @@ export function createSquads(api) {
   return { setup, tick, targetFor, hurtUnit, finish, healAll, active: () => !!Q,
     state: () => Q && { squads: [...Q.squads.values()].map((sq) => ({ who: sq.m.name, size: sq.size, units: sq.units.map((u) => ({ type: u.type, lv: u.lv, xp: u.xp, hp: Math.round(u.hp), dead: u.dead, order: u.order, x: +u.pos.x.toFixed(1), z: +u.pos.z.toFixed(1) })) })),
       picked: pickedUnits().length, seen: +(Q.fog.reduce((a, b) => a + b, 0) / Q.fog.length).toFixed(3), nests: Q.nests.map((n) => ({ seen: !!n.seen, dead: n.dead, hp: Math.round(n.hp), guards: n.guards.filter((f) => !f.dead).length, x: +n.x.toFixed(1), z: +n.z.toFixed(1) })), caches: Q.caches.map((c) => ({ kind: c.kind, seen: !!c.seen, taken: c.taken })), fallen: Q.fallen || 0 },
-    boss: () => (Q && Q.boss ? { hp: Math.round(Q.boss.hp), max: Q.boss.max, atk: Q.boss.atk, eaten: Q.boss.eaten, mode: Q.boss.mode, dead: Q.boss.dead, seen: Q.boss.seen, x: +Q.boss.x.toFixed(1), z: +Q.boss.z.toFixed(1), joints: Q.boss.model.joints() } : null),
+    boss: () => (Q && Q.boss ? { hp: Math.round(Q.boss.hp), max: Q.boss.max, atk: Q.boss.atk, eaten: Q.boss.eaten, belly: Q.boss.belly.length, escaped: Q.boss.escaped, lost: Q.boss.lost, mode: Q.boss.mode, dead: Q.boss.dead, seen: Q.boss.seen, x: +Q.boss.x.toFixed(1), z: +Q.boss.z.toFixed(1), joints: Q.boss.model.joints() } : null),
     _Q: () => Q, order, pickGroup, saveGroup, toggleUnit, resize, revealAll: () => { if (Q) { Q.fog.fill(1); vision(); } }, fall: (u) => fall(u) };
 }
