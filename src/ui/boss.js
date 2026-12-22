@@ -3,6 +3,27 @@
 // pictures: a hunched zebra-striped beast with a huge toothy mouth, ear and chin fins, a row of grey back spikes, four stubby
 // clawed legs and a thick tail. The parts hang on pivots so idle, walk, bite, gulp and fall are animated here, no files needed.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// The sculpted parts (tools/stripe-jaw-sculpt.py, made with Blender): body, head, jaw and one leg, in the same part frames the
+// code-built model uses. Each vertex carries two numbers in its uv: x = where it sits in the stripe pattern, y = what it is
+// (below 0 eye socket, 0 striped hide, 0.5 pale skin, 1 the red inside of the mouth). The shader below draws crisp bands from them.
+// If the file is missing or fails to load, the code-built model simply stays.
+let sculptP = null;
+const loadSculpt = () => sculptP || (sculptP = new Promise((res) => { try { new GLTFLoader().load('assets/boss/stripe-jaw.glb', (g) => { const parts = {}; g.scene.traverse((o) => { if (o.isMesh) parts[o.name.split('.')[0].replace(/_.*$/, '')] = o.geometry; }); res(parts.body && parts.head && parts.jaw && parts.leg ? parts : null); }, undefined, () => res(null)); } catch (e) { res(null); } }));
+function hideMaterial() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSJ; varying vec3 vSP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSJ = vec2(uv.x, 1.0 - uv.y); vSP = position;   // the exporter stores v upside down');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSJ; varying vec3 vSP;').replace('#include <color_fragment>', `#include <color_fragment>
+      float sjN = fract(sin(dot(floor(vSP * 34.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453), sjN2 = fract(sin(dot(floor(vSP * 9.0), vec3(39.346, 11.135, 83.155))) * 24634.6345);
+      float sjBand = sin(6.2832 * vSJ.x) + (sjN - 0.5) * 0.3 + (sjN2 - 0.5) * 0.12 + 0.1, sjDark = smoothstep(-0.05, 0.05, sjBand);
+      vec3 sjHide = mix(vec3(0.84, 0.86, 0.88) - sjN2 * 0.04, vec3(0.008, 0.009, 0.012) + sjN * 0.035, sjDark), sjPale = vec3(0.78, 0.8, 0.83) - sjN2 * 0.03, sjRed = vec3(0.16, 0.022, 0.03) + sjN2 * 0.03;
+      diffuseColor.rgb = vSJ.y < 0.0 ? mix(sjHide, vec3(0.05, 0.052, 0.06), clamp(-vSJ.y * 2.0, 0.0, 1.0)) : vSJ.y < 0.5 ? mix(sjHide, sjPale, vSJ.y * 2.0) : mix(sjPale, sjRed, (vSJ.y - 0.5) * 2.0);
+      roughnessFactorSJ = vSJ.y > 0.75 ? 0.3 : 0.72;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = roughnessFactorSJ;').replace('void main() {', 'float roughnessFactorSJ = 0.7;\nvoid main() {');
+  };
+  return m;
+}
 
 export const STRIPE_JAW = { name: 'Stripe Jaw', hp: 900, need: 7, r: 1.9, scale: 0.8, sense: 13, leash: 28, roam: 10, walk: 1.25, run: 2.5, biteCd: 3.4, climb: 4.5, digest: 0.11, dmg: 16, home: [19, -47], avoid: [[7.2, -40, 8.5], [24, -58, 6], [26, -40, 4.5]] };   // avoid: the Blue House, the keep and a cottage [x, z, r]
 
@@ -85,6 +106,13 @@ export function createStripeJaw() {
   for (let k = 0; k < 6; k++) { const s = new THREE.Group(); s.position.set(off[0], off[1], off[2]); const r = 1.05 - k * 0.15; s.add(sph(skin, r, r * 0.9, 0.7, 0, 0, 0, tailGeo)); if (k < 5) { const sp = new THREE.Mesh(cone, grey); sp.scale.set(0.1, 0.3, 0.2); sp.position.y = r * 0.9; s.add(sp); }
     if (k === 5) { const f = new THREE.Mesh(cone, fin); f.scale.set(0.05, 0.9, 0.5); f.position.z = -0.6; f.rotation.x = -1.57; s.add(f); } parent.add(s); parent = s; tail.push(s); off = [0, k === 0 ? -0.18 : -0.06, -0.62]; }
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // swap the rough code-built hide for the sculpted parts once they have loaded (teeth, eyes, fins, spikes, claws and tail stay)
+  let gone = false, sculpted = false; const hideMat = hideMaterial();
+  loadSculpt().then((parts) => { if (!parts || gone) return; const put = (grp, geo, sc = 1) => { const m = new THREE.Mesh(geo, hideMat); m.castShadow = m.receiveShadow = true; m.userData.shared = true; m.scale.setScalar(sc); grp.add(m); };
+    for (const c of [...body.children]) if (c.isMesh && (c.material === skin || c.material === pale)) c.visible = false;
+    for (const c of [...head.children, ...jaw.children]) if (c.isMesh && (c.geometry === domeGeo || c.geometry === bowlGeo || c.geometry === rimGeo)) c.visible = false;
+    for (const L of legs) { for (const c of L.children) if (c.isMesh && c.material !== claw) c.visible = false; put(L, parts.leg); }
+    put(body, parts.body); put(head, parts.head); put(jaw, parts.jaw); sculpted = true; });
 
   const J = { hx: 0, hy: 0, jaw: 0.14, by: BY, bz: 0, br: 0, bs: 1, roll: 0 }, legA = [0, 0, 0, 0]; let t = 0, ph = 0;
   const to = (cur, goal, dt, sp = 9) => cur + (goal - cur) * Math.min(1, dt * sp);
@@ -103,8 +131,8 @@ export function createStripeJaw() {
     tail.forEach((s, i) => { s.rotation.y = Math.sin(t * (mode === 'walk' ? 3 : 1.2) - i * 0.6) * sway * (0.5 + i * 0.15); s.rotation.x = i === 0 ? SIT + 0.12 : i === 1 ? 0.12 : -0.03; });
   }
   const mouth = (v) => jaw.localToWorld(v.set(0, 0.25, 0.9));
-  const dispose = () => { root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); headGeo.dispose(); tailGeo.dispose(); for (const m of [skin, pale, grey, red, pink, tooth, black, fin, claw]) m.dispose(); socket.dispose(); glint.dispose(); redIn.dispose(); lip.dispose(); throat.dispose(); for (const t2 of Object.values(TX)) t2.dispose(); };
-  return { obj: root, animate, mouth, dispose, joints: () => ({ ...J, legs: [...legA] }) };
+  const dispose = () => { gone = true; hideMat.dispose(); root.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); headGeo.dispose(); tailGeo.dispose(); for (const m of [skin, pale, grey, red, pink, tooth, black, fin, claw]) m.dispose(); socket.dispose(); glint.dispose(); redIn.dispose(); lip.dispose(); throat.dispose(); for (const t2 of Object.values(TX)) t2.dispose(); };
+  return { obj: root, animate, mouth, dispose, joints: () => ({ ...J, legs: [...legA] }), sculpted: () => sculpted };
 }
 
 // Sounds, shaped after the reference clip's track: low step thuds (most energy under 60 Hz, one about every 0.65 s) and a roar
