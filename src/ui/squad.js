@@ -56,7 +56,7 @@ const CSS = `
 #exp .hb-roster .sq-bar.more .sq-groups{display:flex}
 #exp .hb-roster .sq-dev{border-color:#b89cff;background:rgba(184,156,255,.18);color:#e9ddff;padding:2px 6px;font-size:10px}
 #exp .hb-map .sq-map{position:static;display:block;width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
-#exp .sq-map.big{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(62vw,280px);height:min(70vh,600px);z-index:9;border:3px solid #fff;border-radius:16px;display:block}
+#exp .sq-map.big{position:absolute!important;inset:auto!important;left:50%!important;top:50%!important;transform:translate(-50%,-50%);height:min(78vh,calc(min(90vw,380px)*1.767))!important;width:auto!important;aspect-ratio:430/760;z-index:9;border:3px solid #fff;border-radius:16px;display:block}
 #exp .sq-veil{position:absolute;inset:0;background:rgba(10,8,20,.45);display:none;pointer-events:auto;z-index:8}#exp .sq-veil.on{display:block}
 #exp .sq-map-tip{display:none!important}#exp .sq-map-tip.show{display:block!important;left:50%;right:auto;transform:translateX(-50%);top:calc(50% + min(35vh,300px) + 6px);width:auto;z-index:9;font-size:12px;padding:4px 10px}
 #exp .sq-dev{font:inherit;font-weight:900;font-size:11px;border:2px dashed #b89cff;border-radius:12px;padding:4px 8px;background:rgba(255,255,255,.78);color:#5b3fa0;cursor:pointer}
@@ -97,10 +97,10 @@ export function createSquads(api) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const hud = api.ui.querySelector('.exp-hud');
   const bar = document.createElement('div'); bar.className = 'sq-bar'; (api.ui.querySelector('.hb-roster') || hud).appendChild(bar);
-  const map = document.createElement('canvas'); map.className = 'sq-map'; map.width = 184; map.height = 400; (api.ui.querySelector('.hb-map') || hud).appendChild(map);
+  const map = document.createElement('canvas'); map.className = 'sq-map'; map.width = 184; map.height = 260; (api.ui.querySelector('.hb-map') || hud).appendChild(map);
   // the small map in the top bar opens big on a tap; a tap on the big map sends the picked soldiers there
   const mapVeil = document.createElement('div'); mapVeil.className = 'sq-veil'; hud.appendChild(mapVeil);
-  const setBig = (on) => { map.classList.toggle('big', on); mapVeil.classList.toggle('on', on); tip.classList.toggle('show', on); (on ? hud : api.ui.querySelector('.hb-map') || hud).appendChild(map); };
+  const setBig = (on) => { if (WD) { map.width = on ? 430 : 184; map.height = on ? 760 : 260; } map.classList.toggle('big', on); if (Q) setTimeout(() => Q && drawMap(), 0); mapVeil.classList.toggle('on', on); tip.classList.toggle('show', on && !WD); (on ? hud : api.ui.querySelector('.hb-map') || hud).appendChild(map); };
   mapVeil.addEventListener('pointerdown', (e) => { e.preventDefault(); setBig(false); });
   const tip = document.createElement('div'); tip.className = 'sq-map-tip'; tip.textContent = 'Tap the map: send picked soldiers'; hud.appendChild(tip);
   let Q = null;   // the live battle state for this trip
@@ -153,7 +153,19 @@ export function createSquads(api) {
     Q = { fog: new Uint8Array(W * H), fogW: W, fogH: H, newSeen: 0, land: null, landImg: null, squads: new Map(), sel: new Set(), groups: { A: null, B: null }, point: null, nests: [], caches: [], shots: [], t: 0, uiT: 0, mapT: 0, cleared: false, viewIdx: -1 };
     const scene = api.scene(), rnd = E.rnd;
     if (WD) { Q.land = new Uint8Array(W * H); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cg = cv.getContext('2d'), COL = { village: '#7fb04a', redwood: '#3f6b3a', thorn: '#4a5046', lava: '#4a3530', desert: '#e2c48a' };
-      cg.fillStyle = '#3f8fc4'; cg.fillRect(0, 0, W, H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL, L = WD.landAt(x, z); if (WD.walkable(x, z, 0)) Q.land[j * W + i] = 1; if (L.d > 0) { cg.fillStyle = COL[WD.isles[L.isle].biome]; cg.fillRect(i, j, 1, 1); } } Q.landImg = cv; }
+      cg.fillStyle = '#3f8fc4'; cg.fillRect(0, 0, W, H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL, L = WD.landAt(x, z); if (WD.walkable(x, z, 0)) Q.land[j * W + i] = 1; if (L.d > 0) { cg.fillStyle = COL[WD.isles[L.isle].biome]; cg.fillRect(i, j, 1, 1); } } Q.landImg = cv;
+      // the world map picture (Thalrex, 2026-12-22: "Add world map"): every island in its own colours with sandy shores, shallows, bridges and the road, north at the top, 2 px per metre
+      { const S = 2, B = WD.bounds, mw = Math.round((B.x1 - B.x0) * S), mh = Math.round((B.z0 - B.z1) * S), wc = document.createElement('canvas'); wc.width = mw; wc.height = mh; const wg = wc.getContext('2d'), im = wg.createImageData(mw, mh), d = im.data;
+        const LAND = { village: [126, 196, 92], redwood: [62, 112, 60], thorn: [84, 96, 86], lava: [78, 54, 50], desert: [232, 204, 140] }, SHORE = { village: [226, 208, 150], redwood: [170, 150, 104], thorn: [120, 118, 98], lava: [44, 36, 38], desert: [246, 226, 170] };
+        const hs = (x, z) => { const q = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return q - Math.floor(q); };
+        for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) { const x = B.x0 + (i + 0.5) / S, z = B.z1 + (j + 0.5) / S, L = WD.landAt(x, z), o = (j * mw + i) * 4; let c;
+          if (L.d > 0) { const bio = WD.isles[L.isle].biome, a = LAND[bio], b = SHORE[bio], t = L.d < 2.2 ? 1 - L.d / 2.2 : 0, n = (hs(Math.floor(x / 3), Math.floor(z / 3)) - 0.5) * 14 + Math.min(10, L.d * 0.5); c = [a[0] + (b[0] - a[0]) * t + n, a[1] + (b[1] - a[1]) * t + n, a[2] + (b[2] - a[2]) * t + n * 0.6]; }
+          else { const t = Math.max(0, 1 + L.d / 7); c = [46 + 70 * t, 126 + 72 * t, 190 + 40 * t]; }
+          d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255; }
+        wg.putImageData(im, 0, 0); const WP = (x, z) => [(x - B.x0) * S, (z - B.z1) * S]; wg.lineCap = 'round'; wg.lineJoin = 'round';
+        for (const [bx0, bz0, bx1, bz1, kind] of WD.bridges) { const [ax, ay] = WP(bx0, bz0), [cx, cy] = WP(bx1, bz1); wg.strokeStyle = '#4a3320'; wg.lineWidth = 7; wg.beginPath(); wg.moveTo(ax, ay); wg.lineTo(cx, cy); wg.stroke(); wg.strokeStyle = kind === 'stone' ? '#b9b6ad' : '#b98a55'; wg.lineWidth = 4.5; wg.beginPath(); wg.moveTo(ax, ay); wg.lineTo(cx, cy); wg.stroke(); }
+        wg.strokeStyle = 'rgba(244,226,176,.95)'; wg.lineWidth = 3; wg.setLineDash([6, 4]); wg.beginPath(); for (let z = 4; z >= -api.LEN; z -= 2) { const [x, y] = WP(api.pathX(z), z); z === 4 ? wg.moveTo(x, y) : wg.lineTo(x, y); } wg.stroke(); wg.setLineDash([]);
+        Q.worldImg = wc; Q.worldS = S; } }
     // three Seed Rot camps off the path, deeper = bigger
     ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([a, b, abs], i) => { const z = abs ? b : a, x = abs ? a : api.pathX(a) + b * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
       const n = { i, x, z, obj, hp: 260 + i * 120, max: 260 + i * 120, dead: false, spawnT: 4, guards: [], r: 1.4 }; api.E().colliders.push(n.coll = { x, z, r: 1.3 }); Q.nests.push(n);
@@ -261,20 +273,27 @@ export function createSquads(api) {
       const sc = `scaleX(${u.dead ? 0 : Math.max(0, u.hp / u.max).toFixed(2)})`; if (bar2.style.transform !== sc) bar2.style.transform = sc; if (u.dead) { const t = `⏳${Math.ceil(u.regrow)}`; if (sm.textContent !== t) sm.textContent = t; } });
   }
   const LEN0 = () => api.LEN;
-  function mapView() { const LEN = api.LEN; return WD ? { x0: X0, w: X1 - X0, z0: Z0, h: Z0 - WD.bounds.z1 } : { x0: -23, w: 46, z0: 6, h: LEN + 8 }; }
+  function mapView() { const LEN = api.LEN; if (WD && !map.classList.contains('big')) { const L = api.lead(), w = 62, h = w * map.height / map.width, B = WD.bounds; return { x0: Math.max(B.x0, Math.min(B.x1 - w, L.pos.x - w / 2)), w, z0: Math.min(B.z0, Math.max(B.z1 + h, L.pos.z + h / 2)), h }; } return WD ? { x0: X0, w: X1 - X0, z0: Z0, h: Z0 - WD.bounds.z1 } : { x0: -23, w: 46, z0: 6, h: LEN + 8 }; }
   function drawMap() {
     const g = map.getContext('2d'), W = map.width, H = map.height, v = mapView(), sx = W / v.w, sz = H / v.h, P = WD ? (x, z) => [(x - v.x0) * sx, H - (v.z0 - z) * sz] : (x, z) => [(x - v.x0) * sx, (v.z0 - z) * sz];   // the world map has north (the Dune Sea) at the top, like the painting
-    g.fillStyle = '#7fb04a'; g.fillRect(0, 0, W, H); if (WD) { g.imageSmoothingEnabled = true; g.save(); g.translate(0, H); g.scale(1, -1); g.drawImage(Q.landImg, 0, 0, W, H); g.restore(); g.strokeStyle = '#8a5f38'; g.lineWidth = 4; for (const [bx0, bz0, bx1, bz1] of WD.bridges) { const [ax, ay] = P(bx0, bz0), [cx, cy] = P(bx1, bz1); g.beginPath(); g.moveTo(ax, ay); g.lineTo(cx, cy); g.stroke(); } }
-    g.strokeStyle = '#e0c890'; g.lineWidth = WD ? 3 : 7; g.beginPath(); for (let z = WD ? 4 : v.z0; z >= (WD ? -LEN0() : v.z0 - v.h); z -= 2) { const [x, y] = P(api.pathX(z), z); z === (WD ? 4 : v.z0) ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
+    const big = map.classList.contains('big'), k = WD ? (big ? 1.35 : 1.5) : 1;
+    g.fillStyle = '#7fb04a'; g.fillRect(0, 0, W, H); if (WD) { const S = Q.worldS, B = WD.bounds; g.imageSmoothingEnabled = true; g.drawImage(Q.worldImg, (v.x0 - B.x0) * S, (v.z0 - v.h - B.z1) * S, v.w * S, v.h * S, 0, 0, W, H); }
+    else { g.strokeStyle = '#e0c890'; g.lineWidth = 7; g.beginPath(); for (let z = v.z0; z >= v.z0 - v.h; z -= 2) { const [x, y] = P(api.pathX(z), z); z === v.z0 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); }
     // fog
-    g.fillStyle = WD ? 'rgba(29,22,38,.58)' : '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - (WD ? j + 1 : j) * CELL); g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
+    g.fillStyle = WD ? 'rgba(30,28,52,.3)' : '#1d1626'; for (let j = 0; j < Q.fogH; j++) for (let i = 0; i < Q.fogW; i++) { if (Q.fog[j * Q.fogW + i]) continue; const [x, y] = P(X0 + i * CELL, Z0 - (WD ? j + 1 : j) * CELL); if (WD) { const xa = Math.round(x), ya = Math.round(y); g.fillRect(xa, ya, Math.round(x + CELL * sx) - xa, Math.round(y + CELL * sz) - ya); } else g.fillRect(x - 0.5, y - 0.5, CELL * sx + 1, CELL * sz + 1); }
     const dot = (x, z, r, c, ring) => { const [px, py] = P(x, z); g.beginPath(); g.arc(px, py, r, 0, 6.28); g.fillStyle = c; g.fill(); if (ring) { g.lineWidth = 2; g.strokeStyle = ring; g.stroke(); } };
-    const lift = api.LIFT; dot(lift.x, lift.z, 6, '#ffffff', '#7fd3ff');
-    for (const c of Q.caches) if (c.seen && !c.taken) { const [px, py] = P(c.x, c.z); g.font = '18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CACHES[c.kind].icon, px, py); }
-    for (const n of Q.nests) if (n.seen) { const [px, py] = P(n.x, n.z); g.fillStyle = n.dead ? '#8a8a8a' : '#2a2030'; g.beginPath(); g.arc(px, py, 10, 0, 6.28); g.fill(); g.lineWidth = 3; g.strokeStyle = n.dead ? '#cfcfcf' : '#b6ff5c'; g.stroke(); g.font = '13px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.dead ? '✖' : '☠', px, py + 1); }
-    for (const f of api.E().foes) if (!f.dead && f.obj.visible) dot(f.obj.position.x, f.obj.position.z, 3.5, '#ff4a5e');
-    for (const u of live()) dot(u.pos.x, u.pos.z, Q.sel.has(u) ? 3.5 : 2.6, u.sq.col, Q.sel.has(u) ? '#ffffff' : null);
-    api.alive().forEach((m) => dot(m.pos.x, m.pos.z, m === api.lead() ? 6 : 5, '#ffffff', '#3b3355'));
+    const lift = api.LIFT; dot(lift.x, lift.z, 6 * k, '#ffffff', '#7fd3ff');
+    for (const c of Q.caches) if (c.seen && !c.taken) { const [px, py] = P(c.x, c.z); g.font = Math.round(18 * k) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(CACHES[c.kind].icon, px, py); }
+    for (const n of Q.nests) if (n.seen) { const [px, py] = P(n.x, n.z); g.fillStyle = n.dead ? '#8a8a8a' : '#2a2030'; g.beginPath(); g.arc(px, py, 10 * k, 0, 6.28); g.fill(); g.lineWidth = 3; g.strokeStyle = n.dead ? '#cfcfcf' : '#b6ff5c'; g.stroke(); g.font = Math.round(13 * k) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.dead ? '✖' : '☠', px, py + 1); }
+    for (const f of api.E().foes) if (!f.dead && f.obj.visible) dot(f.obj.position.x, f.obj.position.z, 3.5 * k, '#ff4a5e');
+    for (const u of live()) dot(u.pos.x, u.pos.z, (Q.sel.has(u) ? 3.5 : 2.6) * k, u.sq.col, Q.sel.has(u) ? '#ffffff' : null);
+    api.alive().forEach((m) => dot(m.pos.x, m.pos.z, (m === api.lead() ? 6 : 5) * k, m === api.lead() ? '#ffd24d' : '#ffffff', '#3b3355'));
+    if (WD && big) { const L = api.lead(), [lx, ly] = P(L.pos.x, L.pos.z), pu = (Q.t * 1.2) % 1; g.strokeStyle = `rgba(255,255,255,${(1 - pu).toFixed(2)})`; g.lineWidth = 3; g.beginPath(); g.arc(lx, ly, 8 * k + pu * 22, 0, 6.28); g.stroke();
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      for (const I of WD.isles) { const [cx, cz] = I.shapes[0], [px, py0] = P(cx, cz), py = Math.min(py0, H - 62); g.font = '26px sans-serif'; g.fillText(I.icon, px, py - 16); g.font = '900 17px Nunito, system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = 'rgba(20,16,36,.85)'; g.strokeText(I.name, px, py + 12); g.fillStyle = '#fff'; g.fillText(I.name, px, py + 12); }
+      g.font = '900 15px Nunito, system-ui, sans-serif'; g.lineWidth = 4; g.strokeStyle = 'rgba(20,16,36,.85)'; g.strokeText('You are here', lx, ly - 14 * k - 8); g.fillStyle = '#ffd24d'; g.fillText('You are here', lx, ly - 14 * k - 8);
+      g.fillStyle = 'rgba(20,16,36,.78)'; g.fillRect(0, 0, W, 40); g.fillRect(0, H - 34, W, 34); g.fillStyle = '#fff'; g.font = '900 20px Nunito, system-ui, sans-serif'; g.fillText('🗺️ World of Elodoria', W / 2, 21); g.font = '800 14px Nunito, system-ui, sans-serif'; g.fillText(Q.sel.size ? 'Tap a place to send the picked soldiers' : 'Mist = not explored yet · tap to close', W / 2, H - 17);
+      g.font = '900 16px sans-serif'; g.fillStyle = '#fff'; g.fillText('N ▲', W - 28, 21); }
     if (Q.point && Q.point.t > 0) { const [px, py] = P(Q.point.x, Q.point.z); g.strokeStyle = '#ffd24d'; g.lineWidth = 3; g.beginPath(); g.arc(px, py, 8 + (1 - Q.point.t / 2.5) * 6, 0, 6.28); g.stroke(); }
   }
 
