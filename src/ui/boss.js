@@ -43,11 +43,11 @@ export function createStripeJaw() {
   const black = new THREE.MeshStandardMaterial({ color: '#0c0c10', roughness: 0.15 }), fin = new THREE.MeshStandardMaterial({ map: TX.fin, bumpMap: TX.finB, bumpScale: 1.6, roughness: 0.6, side: THREE.DoubleSide }), claw = new THREE.MeshStandardMaterial({ color: '#3a3a42', roughness: 0.5 });
   const ringGeo = new THREE.SphereGeometry(1, 28, 20); ringGeo.rotateX(Math.PI / 2);   // poles front and back, so the stripes ring the body
   const sph = (m, sx, sy, sz, x = 0, y = 0, z = 0, geo = ringGeo) => { const o = new THREE.Mesh(geo, m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); return o; };
-  const plain = new THREE.SphereGeometry(1, 20, 14), cone = new THREE.ConeGeometry(1, 1, 8), BY = 1.95;   // BY: how high the body rides. Low, on short thick legs
+  const plain = new THREE.SphereGeometry(1, 20, 14), cone = new THREE.ConeGeometry(1, 1, 8), BY = 1.95, SIT = 0.3;   // SIT: how far it sits back on its haunches   // BY: how high the body rides. Low, on short thick legs
   const part = (geo, k) => { const g2 = geo.clone(), uv = g2.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * k); return g2; };   // a smaller part takes a smaller piece of the stripe sheet, so its bands stay as bold as the body's
   const headGeo = part(ringGeo, 0.95), tailGeo = part(ringGeo, 0.22);
-  const body = new THREE.Group(); body.position.y = BY; body.rotation.x = -0.09; root.add(body);
-  body.add(sph(skin, 2.1, 1.85, 2.3)); body.add(sph(skin, 1.9, 1.75, 1.7, 0, 0.5, 0.55)); body.add(sph(skin, 1.95, 1.6, 1.25, 0, 0.42, 1.55, tailGeo));   // the thick neck: the head grows out of the hump body.add(sph(skin, 1.95, 1.5, 1.5, 0, -0.35, -1.2)); body.add(sph(pale, 1.7, 1.0, 2.1, 0, -0.95, 0.3, plain));
+  const body = new THREE.Group(); body.position.y = BY; body.rotation.x = -SIT; root.add(body);
+  body.add(sph(skin, 2.1, 1.85, 2.3)); body.add(sph(skin, 1.9, 1.75, 1.7, 0, 0.5, 0.55)); body.add(sph(skin, 1.95, 1.7, 1.2, 0, 0.55, 1.3, tailGeo));   // the thick neck: the head grows out of the hump body.add(sph(skin, 1.95, 1.5, 1.5, 0, -0.35, -1.2)); body.add(sph(pale, 1.7, 1.0, 2.1, 0, -0.95, 0.3, plain));
   for (let k = 0; k < 11; k++) { const z = 1.7 - k * 0.4, top = z > 0.2 ? 0.45 + 1.7 * Math.sqrt(Math.max(0, 1 - ((z - 0.95) / 1.7) ** 2)) : 1.85 * Math.sqrt(Math.max(0, 1 - (z / 2.3) ** 2)); const s = new THREE.Mesh(cone, grey); s.scale.set(0.16, 0.5 - Math.abs(k - 4) * 0.02, 0.3); s.position.set(0, Math.max(top, 1.85 * Math.sqrt(Math.max(0, 1 - (z / 2.3) ** 2))) + 0.12, z); s.rotation.x = -0.35; body.add(s); }
   // head with its jaw: a striped dome over a pale bowl, hinged at the back, both lined in wet red so the open mouth is a deep cavity.
   // The dome's stripe sheet has its end points at the two sides of the head, just under the eyes: the bands run forward along the
@@ -56,28 +56,29 @@ export function createStripeJaw() {
   const domeGeo = half(), bowlGeo = half(); bowlGeo.rotateZ(Math.PI);
   const redIn = new THREE.MeshStandardMaterial({ color: '#7a3036', bumpMap: TX.mouthB, bumpScale: 2.5, roughness: 0.26, side: THREE.BackSide }), lip = new THREE.MeshStandardMaterial({ color: '#cdbfc3', roughness: 0.3 });
   const socket = new THREE.MeshStandardMaterial({ color: '#4a4b52', bumpMap: TX.paleB, bumpScale: 3, roughness: 0.85 }), glint = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-  const HW = 1.8, HL = 1.9, HZ = 0.75, rimGeo = new THREE.TorusGeometry(1, 0.045, 8, 40, Math.PI); rimGeo.rotateX(Math.PI / 2); rimGeo.rotateY(Math.PI);   // HW, HL: half width and half length of the mouth; rim: the front half of its edge
+  const HW = 1.8, HL = 1.65, HZ = 0.6, rimGeo = new THREE.TorusGeometry(1, 0.085, 10, 40, Math.PI); rimGeo.rotateX(Math.PI / 2); rimGeo.rotateY(Math.PI);   // HW, HL: half width and half length of the mouth; rim: the front half of its edge
   const head = new THREE.Group(); head.position.set(0, 0.35, 2.0); body.add(head);
-  head.add(sph(skin, HW, 1.45, HL, 0, 0, HZ, domeGeo)); head.add(sph(redIn, HW * 0.94, 1.3, HL * 0.94, 0, 0, HZ, domeGeo));
-  { const r = sph(lip, HW * 0.98, 2.2, HL * 0.98, 0, 0.0, HZ, rimGeo); head.add(r); }
-  const throat = new THREE.MeshStandardMaterial({ color: '#3d1519', roughness: 0.4 }); head.add(sph(throat, HW * 0.92, 1.28, 1.15, 0, 0.0, HZ - 0.85, plain)); // the dark back of the mouth
+  head.add(sph(skin, HW, 1.95, HL, 0, 0, HZ, domeGeo)); head.add(sph(redIn, HW * 0.93, 1.75, HL * 0.93, 0, 0, HZ, domeGeo));
+  { const r = sph(pale, HW * 0.99, 1.7, HL * 0.99, 0, 0.02, HZ, rimGeo); head.add(r); }
+  const throat = new THREE.MeshStandardMaterial({ color: '#3d1519', roughness: 0.4 }); head.add(sph(throat, HW * 0.88, 1.3, 1.1, 0, 0.0, HZ - 0.7, plain)); // the dark back of the mouth
   const jaw = new THREE.Group(); jaw.position.set(0, -0.02, -0.2); head.add(jaw);
-  jaw.add(sph(pale, HW * 0.97, 0.95, HL * 0.97, 0, 0, HZ + 0.2, bowlGeo)); jaw.add(sph(redIn, HW * 0.9, 0.82, HL * 0.9, 0, 0, HZ + 0.2, bowlGeo));
-  { const r = sph(lip, HW * 0.95, 2.2, HL * 0.95, 0, 0.0, HZ + 0.2, rimGeo); jaw.add(r); }
+  jaw.add(sph(pale, HW * 0.97, 1.2, HL * 0.97, 0, 0, HZ + 0.2, bowlGeo)); jaw.add(sph(redIn, HW * 0.9, 1.05, HL * 0.9, 0, 0, HZ + 0.2, bowlGeo));
+  { const r = sph(pale, HW * 0.97, 1.9, HL * 0.97, 0, -0.02, HZ + 0.2, rimGeo); jaw.add(r); }
   { const tg = sph(pink, 1.0, 0.3, 1.25, 0, -0.42, HZ + 0.25, plain); tg.rotation.x = -0.12; jaw.add(tg); jaw.add(sph(pink, 0.6, 0.22, 0.6, 0, -0.34, HZ + 1.05, plain)); }
   for (let k = 0; k < 17; k++) { const a = -1.4 + k * 0.175, big = 0.75 + 0.45 * Math.cos(a * 1.1), up = new THREE.Mesh(cone, tooth); up.scale.set(0.105 * big, 0.5 * big, 0.105 * big); up.position.set(Math.sin(a) * HW * 0.9, -0.22 * big, HZ + Math.cos(a) * HL * 0.9); up.rotation.x = Math.PI; up.rotation.z = Math.sin(a) * 0.12; head.add(up);
     const lo = new THREE.Mesh(cone, tooth); lo.scale.set(0.095 * big, 0.4 * big, 0.095 * big); lo.position.set(Math.sin(a + 0.08) * HW * 0.85, 0.16 * big, HZ + 0.2 + Math.cos(a + 0.08) * HL * 0.85); jaw.add(lo); }
-  for (const sd of [-1, 1]) { const ex = sd * 1.52, ey = 0.62, ez = HZ + 0.2;   // the eye: a glossy ball with one highlight, in a dark wrinkled socket under a heavy lid
+  for (const sd of [-1, 1]) { const ex = sd * 1.5, ey = 0.85, ez = HZ + 0.25;   // the eye: a glossy ball with one highlight, in a dark wrinkled socket under a heavy lid
     head.add(sph(socket, 0.2, 0.46, 0.5, ex, ey, ez, plain)); head.add(sph(black, 0.26, 0.26, 0.26, ex + sd * 0.06, ey, ez + 0.02, plain)); head.add(sph(glint, 0.04, 0.04, 0.04, ex + sd * 0.27, ey + 0.1, ez + 0.1, plain));
     const lid = sph(pale, 0.2, 0.16, 0.46, ex + sd * 0.06, ey + 0.3, ez, plain); lid.rotation.x = 0.2; head.add(lid);
-    const ear = sph(fin, 0.4, 0.05, 1.15, sd * 2.25, 1.0, HZ - 1.0, plain); ear.rotation.set(0.55, sd * 0.55, sd * 0.25); head.add(ear);   // long feathery ear fin sweeping back
+    const ear = sph(fin, 0.4, 0.05, 1.15, sd * 2.2, 1.35, HZ - 1.0, plain); ear.rotation.set(0.55, sd * 0.55, sd * 0.25); head.add(ear);   // long feathery ear fin sweeping back
     const cheek = sph(fin, 0.06, 0.8, 0.52, sd * 1.72, -0.75, HZ - 0.25, plain); cheek.rotation.set(0.35, 0, sd * 0.3); jaw.add(cheek);       // broad ribbed fin under the mouth corner
     const bar = sph(black, 0.025, 0.24, 0.07, sd * 1.52, -0.42, HZ + 0.95, plain); bar.rotation.z = -sd * 0.42; jaw.add(bar); }                   // the short dark bar on the chin
   // sculpted folds: soft rolls under the jaw and down the chest
-  for (let k = 0; k < 3; k++) body.add(sph(pale, 1.6 - k * 0.1, 0.34, 0.95 - k * 0.1, 0, -0.75 - k * 0.28, 1.6 - k * 0.35, plain));
+  for (let k = 0; k < 4; k++) body.add(sph(pale, 1.7 - k * 0.1, 0.36, 1.0 - k * 0.08, 0, -0.55 - k * 0.3, 1.75 - k * 0.3, plain));
+  for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { const f = sph(pale, 0.3, 0.9 - k * 0.12, 0.34, sd * (1.25 + k * 0.22), -0.55 - k * 0.1, 1.5 - k * 0.42, plain); f.rotation.z = sd * 0.5; body.add(f); }   // side folds behind the jaw
   // legs
   const foldGeo = part(new THREE.TorusGeometry(0.82, 0.14, 10, 24), 0.12); foldGeo.rotateX(Math.PI / 2); const legGeo = part(new THREE.CylinderGeometry(0.8, 0.9, 1.2, 16), 0.22), legs = [];
-  for (const [x, z] of [[1.3, 1.2], [-1.3, 1.2], [1.4, -1.3], [-1.4, -1.3]]) { const L = new THREE.Group(); L.position.set(x, -0.6, z); const c = new THREE.Mesh(legGeo, skin); c.position.y = -0.55; L.add(c); { const roll = new THREE.Mesh(foldGeo, skin); roll.position.y = -0.95; L.add(roll); } L.add(sph(skin, 0.95, 0.75, 0.95, 0, 0.05, 0, tailGeo)); L.add(sph(pale, 0.95, 0.36, 1.1, 0, -1.2, 0.2, plain));
+  for (const [x, z] of [[1.3, 1.2], [-1.3, 1.2], [1.4, -1.3], [-1.4, -1.3]]) { const L = new THREE.Group(); L.position.set(x, -0.6 + (z > 0 ? -0.42 : 0.36), z); L.userData.front = z > 0; body.add(sph(skin, z > 0 ? 1.0 : 1.25, z > 0 ? 1.15 : 1.3, z > 0 ? 1.05 : 1.45, x * (z > 0 ? 1.02 : 0.98), z > 0 ? -0.45 : -0.2, z > 0 ? z - 0.05 : z + 0.1, tailGeo)); const c = new THREE.Mesh(legGeo, skin); c.position.y = -0.55; L.add(c); { const roll = new THREE.Mesh(foldGeo, skin); roll.position.y = -0.95; L.add(roll); } L.add(sph(skin, 0.95, 0.75, 0.95, 0, 0.05, 0, tailGeo)); L.add(sph(pale, 0.95, 0.36, 1.1, 0, -1.2, 0.2, plain));   // shoulder and haunch: big rounded rolls over each leg
     for (let k = -1.5; k <= 1.5; k++) { const cl = new THREE.Mesh(cone, claw); cl.scale.set(0.09, 0.3, 0.09); cl.position.set(k * 0.36, -1.28, 1.22); cl.rotation.x = 1.9; L.add(cl); } body.add(L); legs.push(L); }
   // tail: a chain of shrinking segments
   const tail = []; let parent = body, off = [0, -0.75, -2.3];
@@ -97,9 +98,9 @@ export function createStripeJaw() {
     else if (mode === 'dead') { roll = 1.35; by = BY - 0.5; jw = 0.7; hx = 0.2; sway = 0; lg = [0.4, -0.3, 0.3, -0.4]; bs = 1; }
     const sp = mode === 'bite' ? 22 : mode === 'dead' ? 2.2 : 8;
     J.hx = to(J.hx, hx, dt, sp); J.hy = to(J.hy, hy, dt, sp); J.jaw = to(J.jaw, jw, dt, sp); J.by = to(J.by, by, dt, sp); J.bz = to(J.bz, bz, dt, sp); J.br = to(J.br, br, dt, sp); J.bs = to(J.bs, bs, dt, sp); J.roll = to(J.roll, roll, dt, 2.2);
-    head.rotation.set(J.hx, J.hy, 0); jaw.rotation.x = J.jaw; body.position.set(0, J.by, J.bz); body.rotation.z = J.br + J.roll; body.scale.set(J.bs, J.bs, 1);
-    legs.forEach((L, i) => { legA[i] = to(legA[i], lg[i], dt, mode === 'walk' ? 30 : 8); L.rotation.x = legA[i]; });
-    tail.forEach((s, i) => { s.rotation.y = Math.sin(t * (mode === 'walk' ? 3 : 1.2) - i * 0.6) * sway * (0.5 + i * 0.15); s.rotation.x = i === 0 ? -0.25 : -0.05; });
+    head.rotation.set(J.hx + SIT * 0.8, J.hy, 0); jaw.rotation.x = J.jaw; body.position.set(0, J.by, J.bz); body.rotation.z = J.br + J.roll; body.scale.set(J.bs, J.bs, 1);
+    legs.forEach((L, i) => { legA[i] = to(legA[i], lg[i], dt, mode === 'walk' ? 30 : 8); L.rotation.x = legA[i] + SIT; });
+    tail.forEach((s, i) => { s.rotation.y = Math.sin(t * (mode === 'walk' ? 3 : 1.2) - i * 0.6) * sway * (0.5 + i * 0.15); s.rotation.x = i === 0 ? SIT + 0.12 : i === 1 ? 0.12 : -0.03; });
   }
   const mouth = (v) => jaw.localToWorld(v.set(0, 0.25, 0.9));
   const dispose = () => { root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); headGeo.dispose(); tailGeo.dispose(); for (const m of [skin, pale, grey, red, pink, tooth, black, fin, claw]) m.dispose(); socket.dispose(); glint.dispose(); redIn.dispose(); lip.dispose(); throat.dispose(); for (const t2 of Object.values(TX)) t2.dispose(); };
