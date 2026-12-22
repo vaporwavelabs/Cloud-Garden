@@ -181,7 +181,7 @@
 //  - Tells the player what is going on: size and speed, "slow connection", "offline, waiting", "retrying in 4 s".
 (function () {
   'use strict';
-  var VERSION = '9e628d338a';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
+  var VERSION = '47d11f2012';               // tools/build.mjs writes a content hash here; 'dev' turns off the file cache
   var APP = './app.js';              // bundled, minified game code; './main.js' (the unbundled modules) is the fallback
   // one island per level; only the chosen level's model is downloaded
   var MODELS_BY_LEVEL = { 1: { full: './floating_island.gltf', lite: './floating_island_lite.gltf' }, 2: { full: './floating_island_l2.gltf', lite: './floating_island_l2_lite.gltf' }, 3: { full: './floating_island_l3.gltf', lite: './floating_island_l3_lite.gltf' } };
@@ -491,7 +491,7 @@
   // saves, swaps and reloads (fast: the files are cached). Device settings (units, quality, sound) stay shared.
   // In the Claude preview the profiles are also kept in the viewer's private storage there (db: data/users/<id>/),
   // so the garden is remembered across devices and visits even if the browser storage is cleared.
-  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita', 'sg.level', 'sg.envLevel'];
+  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita', 'sg.level', 'sg.envLevel', 'sg.uiLayout'];
   var readJSON = function (k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   var newId = function () { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
   var cleanName = function (n) { return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); };
@@ -854,6 +854,11 @@
     <div id="saveLine" style="font-size:12.5px;font-weight:800;color:var(--ink2);margin:0 0 6px">Saving…</div>
     <div class="btns"><button id="saveBackup" type="button">💾 Save backup file</button><button id="loadBackup" type="button">📂 Load backup</button></div>
     <input type="file" id="loadFile" accept=".json,application/json" hidden>
+  </div>
+  <div class="sec" id="uiSec"><h3>Screen layout</h3>
+    <div style="font-size:12px;font-weight:700;color:var(--ink2);margin:0 0 6px;line-height:1.35">Move the battle screen's buttons and panels where you like, add collapse tabs, then save. The layout is kept with your player.</div>
+    <div class="btns"><button id="uiEdit" type="button">🛠️ Edit layout</button><button id="uiReset" type="button">↺ Standard layout</button></div>
+    <div id="uiLine" style="font-size:11.5px;font-weight:800;color:var(--ink2);margin:4px 0 0"></div>
   </div>
   <div class="sec"><h3>Island</h3>
     <div class="btns"><button id="spinL">⟲ Spin</button><button id="spinR">Spin ⟳</button><button id="shake">Shake</button><button id="tilt">Tilt</button><button id="reset">Reset</button></div>

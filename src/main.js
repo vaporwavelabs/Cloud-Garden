@@ -22,6 +22,7 @@ import { createGardenGame } from './ui/garden-game.js';
 import { createSproutView } from './ui/sprout-view.js';
 import { createFlyCam } from './ui/fly-cam.js';
 import { createExplore } from './ui/explore.js';
+import { hasUiLayout, clearUiLayout } from './ui/ui-edit.js';
 import { createProfile } from './ui/profile.js';
 import { createVoiceSystem, attachVoiceToggle } from './creature/voice.js';
 import { createAmbience, attachAmbienceToggle } from './ui/ambience.js';
@@ -178,7 +179,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   explore = createExplore({ game, garden, notify, labOnly: () => LAB, leaveLab: () => leaveLab(),
     onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); assets.unload('island'); },
     onEnd: () => { last = performance.now(); if (!LAB) assets.load('island'); } });
-  window.__explore = explore;
+  window.__explore = explore; wireUiMenu();
   profile = createProfile({ game, garden, onExplore: (sp) => { if (explore) explore.open(sp); }, onView: (sp) => { if (sproutView) sproutView.pick(sp.id); } }); window.__profile = profile;
   // Player & saves: progress is saved on this device every few seconds (and to the viewer's own storage in the preview);
   // a backup file carries it anywhere
@@ -245,6 +246,11 @@ let assets = null;
 const LAB = !!(window.__boot && window.__boot.lab);
 function leaveLab() { const u = new URL(location.href); u.searchParams.delete('lab'); u.searchParams.delete('level'); location.href = u.href; }   // back to the start screen to choose an island
 function goToLab() { const u = new URL(location.href); u.searchParams.set('lab', '1'); u.searchParams.delete('level'); location.href = u.href; }
+/** Screen layout (menu): edit, reset and show whether a saved layout is in use */
+function renderUiLine() { const e = document.getElementById('uiLine'); if (e) e.textContent = hasUiLayout() ? '💾 Your saved layout is in use.' : 'Standard layout in use.'; }
+function wireUiMenu() { const ed = document.getElementById('uiEdit'), rs = document.getElementById('uiReset'); if (!ed) return; renderUiLine();
+  ed.onclick = () => { setMenu(false); if (explore && explore.active() && explore.state() && explore.state().phase === 'play') { explore.editUI(true); return; } window.__uiEditNext = true; notify('Screen layout', 'Opening the Battle Lab so you can move things on the real screen. Start the trip and the editor opens.'); openBattleLab(); };
+  rs.onclick = () => { if (explore && explore.resetUI) explore.resetUI(); else clearUiLayout(); renderUiLine(); notify('Screen layout', 'Back to the standard layout.'); }; }
 function renderAssetInfo() { const e = document.getElementById('assetInfo'); if (e && assets) e.textContent = '📦 In memory now: ' + assets.summary(); }
 /** the Battle Lab (dev level) straight from the menu: the island is unloaded while it runs */
 function openBattleLab() {
@@ -836,7 +842,7 @@ function onPageVisibility() {
 if (quality === 'low') setQuality('low');
 
 // ------------------------------------------------------------------ menu bar (all inputs live here; the main screen stays clean)
-function setMenu(open) { if (open) renderAssetInfo(); document.body.classList.toggle('menu-open', open); $('menuBtn').setAttribute('aria-expanded', open); }
+function setMenu(open) { if (open) { renderAssetInfo(); renderUiLine(); } document.body.classList.toggle('menu-open', open); $('menuBtn').setAttribute('aria-expanded', open); }
 $('menuBtn').onclick = () => setMenu(!document.body.classList.contains('menu-open'));
 $('menuClose').onclick = () => setMenu(false);
 $('scrim').addEventListener('pointerdown', (e) => { e.preventDefault(); setMenu(false); });

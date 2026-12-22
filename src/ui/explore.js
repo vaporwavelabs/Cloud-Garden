@@ -26,6 +26,7 @@ import { SEEDS, VITAS } from './sprouts.js';
 import { loadedCreatureClips } from '../creature/creature.js';
 import { createRTS } from './rts.js';
 import { createSquads } from './squad.js';
+import { createUiEdit } from './ui-edit.js';
 import { createBlueHouse, houseLevel } from './structures.js';
 import { showRunReport, closeRunReport } from './run-report.js';
 import { ensureEco, gearBonus, abilityOf, useAbility, addCoins, bump, logAct, checkAccolades, GEAR, COIN } from './economy.js';
@@ -459,6 +460,13 @@ const CSS4 = `
 #exp .hb-panel.min .hb-low{display:none}
 @media (min-width:700px){#exp .hb-min{position:absolute;left:-26px;top:auto;bottom:0;margin:0}}
 @media (max-width:350px){#exp .hb-lead{flex-basis:70px}#exp .hb-map{flex-basis:36px}#exp .hb-who{display:none}#exp .hb-c{padding-right:5px}#exp .hb-panel .exp-pow,#exp .hb-panel .exp-combo,#exp .hb-panel .hb-tacb,#exp .hb-sb{width:40px;height:40px}#exp .hb-panel .exp-atk{width:42px;height:42px}#exp .hb-panel .hb-low .exp-mem{flex-basis:40px}}
+/* no overlaps (Thalrex's screenshot, 2026-12-22): the main button never runs under the summon cards, the tactic choices open as a row and the bag steps aside for them, messages sit above the cards */
+#exp .hb-panel>.hb-m>button{max-width:164px;overflow:hidden;text-overflow:ellipsis}
+#exp .hb-panel:has(.hb-m .on) .hb-sum{max-width:calc(100% - 190px)}
+#exp .hb-panel .hb-r .exp-tac{flex-direction:row;gap:5px;right:0;bottom:calc(100% + 6px)}
+#exp .hb-panel .hb-r .exp-tac button{width:48px;height:48px}
+#exp .hb-panel:has(.hb-r.tac-open) .exp-pack,#exp .hb-panel:has(.hb-r.tac-open)>.hb-m,#exp .hb-panel:has(.hb-r.tac-open) .hb-sum{visibility:hidden}
+#exp.sum-on .exp-feed{bottom:calc(var(--hbb,70px) + 70px + env(safe-area-inset-bottom))}
 /* Min HUD: only health, the map, the portrait and the action buttons stay */
 #exp.hud-min .hb-who,#exp.hud-min .hb-sb{display:none!important}
 #exp.hud-min .hb-sub{left:auto;right:calc(8px + env(safe-area-inset-right))}#exp.hud-min .hb-menu{left:auto;right:0}
@@ -523,6 +531,7 @@ const CSS2 = `
 `;
 
 export function createExplore({ game, garden, notify = () => {}, onStart = () => {}, onEnd = () => {}, labOnly = () => false, leaveLab = () => {} }) {
+  let UE = null;   // the UI edit mode (ui-edit.js)
   const st0 = document.createElement('style'); st0.textContent = CSS + CSS2 + CSS3 + CSS4; document.head.appendChild(st0);
   const ui = document.createElement('div'); ui.id = 'exp';
   ui.innerHTML = `<canvas class="exp-gl"></canvas>
@@ -533,7 +542,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
         <div class="hb-map"></div>
         <div class="hb-roster"></div>
       </div>
-      <div class="hb-sub"><div class="exp-dir"></div><button class="hb-hud" type="button" aria-label="Min HUD: hide or show the menus">⤢</button><button class="hb-more" type="button" aria-label="More">⋯</button><div class="hb-menu"><button class="exp-cam" type="button" aria-label="Sprout view">📷 Views</button><button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button><button class="exp-quit" type="button">🗺️ Map</button></div></div>
+      <div class="hb-sub"><div class="exp-dir"></div><button class="hb-hud" type="button" aria-label="Min HUD: hide or show the menus">⤢</button><button class="hb-more" type="button" aria-label="More">⋯</button><div class="hb-menu"><button class="exp-cam" type="button" aria-label="Sprout view">📷 Views</button><button class="exp-mute" type="button" aria-label="Sprout voices">🔊</button><button class="hb-edit" type="button">🛠️ Edit UI</button><button class="exp-quit" type="button">🗺️ Map</button></div></div>
       <div class="exp-cams"></div>
       <div class="exp-bubs"></div>
       <div class="exp-stick"><div class="exp-ring"><div class="exp-knob"></div></div></div>
@@ -590,6 +599,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     $('.hb-free').addEventListener('click', (e) => { const b = e.target.closest('[data-fr]'); if (!b) return; if (b.dataset.fr === 'call') callSprout(); else setFree(false); });
     $('.hb-pov').addEventListener('click', (e) => { const b = e.target.closest('[data-pv]'); if (!b) return; const k = b.dataset.pv; if (k === 'l') lockAng -= Math.PI / 4; else if (k === 'r') lockAng += Math.PI / 4; else if (k === 'in') lockDist = Math.max(1.8, lockDist - 0.9); else if (k === 'out') lockDist = Math.min(9, lockDist + 0.9); else if (k === 'up') lockHi = lockHi > 1 ? 0.12 : lockHi > 0.3 ? 1.3 : 0.42; else if (k === 'free') setFree(true); else setLock(false); });
     $('.hb-sum').addEventListener('click', (e) => { const t = e.target.closest('[data-st]'); if (t) { sumTab = t.dataset.st; hudT = 0; return; } const b = e.target.closest('[data-sm]'); if (b) summon(b.dataset.sm); });
+    if (!UE) UE = createUiEdit({ ui, hud: $('.exp-hud'), toast }); $('.hb-edit').addEventListener('click', () => UE.open(true));
     $('.hb-more').addEventListener('click', () => $('.hb-sub').classList.toggle('open'));
     $('.hb-menu').addEventListener('click', (e) => { if (!e.target.closest('.exp-quit')) setTimeout(() => $('.hb-sub').classList.remove('open'), 150); });
     const setHudMin = (on) => { ui.classList.toggle('hud-min', on); $('.hb-hud').classList.toggle('on', on); $('.hb-sub').classList.remove('open'); hudT = 0; try { localStorage.setItem('cg.hudMin', on ? '1' : '0'); } catch (e) {} };
@@ -1722,7 +1732,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const squads = createSquads({ ui, scene: () => scene, E: () => E, camera: () => camera, height, pathX, LIFT, get LEN() { return LEN; }, nestSpots: () => (isWorld ? NEST_SPOTS : null), world: () => (isWorld ? { bounds: BOUNDS, isles: ISLES, bridges: BRIDGE_LIST(pathX), walkable: (x, z, r) => walkable(x, z, pathX, r), step: (px, pz, nx, nz) => worldStep(px, pz, nx, nz, pathX), guide: (x, z, tx, tz) => worldGuide(x, z, tx, tz, pathX), randLand: (rnd) => randLand(rnd, pathX), dryNear: (x, z) => dryNear(x, z, pathX), landAt } : null), lead: () => lead(), alive: () => alive(),
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), blocked: (...a) => blocked(...a), nav: (u, tx, tz) => HL ? HL.navStep(u, tx, tz, 0) : null, coins: (m, n) => { if (!m || !m.st) return; addCoins(m.st, n); m.coinsTrip = (m.coinsTrip || 0) + n; coinPop(m.pos, n); } });
-  function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead(); { const hh = $('.hb-top').offsetHeight; if (hh && hh !== ui._hbh) { ui._hbh = hh; ui.style.setProperty('--hbh', hh + 'px'); } const pb = $('.hb-panel').offsetHeight; if (pb && pb !== ui._hbb) { ui._hbb = pb; ui.style.setProperty('--hbb', (pb + 8) + 'px'); } }
+  function hud() { hudT -= 1; if (hudT > 0) return; hudT = 6; const L = lead(); if (UE) { UE.tick(); if (window.__uiEditNext && E.phase === 'play' && E.t > 1.5) { window.__uiEditNext = false; UE.open(true); } } { const hh = $('.hb-top').offsetHeight; if (hh && hh !== ui._hbh) { ui._hbh = hh; ui.style.setProperty('--hbh', hh + 'px'); } const pb = $('.hb-panel').offsetHeight; if (pb && pb !== ui._hbb) { ui._hbb = pb; ui.style.setProperty('--hbb', (pb + 8) + 'px'); } }
     { const html = E.team.map((m, i) => { const mh = maxHealth(m.st), P = persLabel(m.st);
       return `<div class="exp-mem${i === E.lead ? ' lead' : ''}${m.out ? ' out' : ''}" data-i="${i}" title="${esc(m.name)}: ❤️${Math.round(m.st.health)} · 🎒${bagUsed(m.st)}/${bagSlots(m.st)}"><div class="pf">${m.out ? '💫' : m.emoT > 0 && m.emo ? m.emo : m.face ? `<img alt="" src="${m.face}">` : P.emoji}</div><div class="pn">${esc(m.name)}${E.tactic === 'flank' && E.decoy === m ? ' 🎭' : ''}</div>
         <div class="exp-bar"><i style="width:${m.out ? 0 : m.st.health / mh * 100}%;background:#7ed957"></i></div></div>`; }).join('');
@@ -1779,6 +1789,6 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const lead0 = leadSp; close(); if (labOnly()) open(lead0, 'battlelab');   // the lab has no island: straight back to its map
     if (rep) setTimeout(() => showRunReport(rep), 350); });
 
-  return { open, close, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
+  return { open, close, editUI: (on = true) => UE && UE.open(on), resetUI: () => UE && UE.reset(), _ue: () => UE, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
     _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, memory: () => (active && renderer ? { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, region: E ? region : null, ...(WORLD ? { sections: WORLD.stats() } : {}) } : null), _world: () => WORLD, _summon: (id) => summon(id), _art: () => Object.fromEntries(Object.entries(ART).map(([k, v]) => [k, v.ok])), _free: (on, x, z) => { if (on != null) setFree(on); if (x != null) { freeAt.x = x; freeAt.z = z; } return { mode: camMode, at: { ...freeAt }, call: E && E.call }; }, _call: callSprout, _lock: (on) => { setLock(on ?? camMode !== 'lock'); return camMode; }, _nav: () => HL, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };
 }

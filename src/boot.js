@@ -325,7 +325,7 @@
   // saves, swaps and reloads (fast: the files are cached). Device settings (units, quality, sound) stay shared.
   // In the Claude preview the profiles are also kept in the viewer's private storage there (db: data/users/<id>/),
   // so the garden is remembered across devices and visits even if the browser storage is cleared.
-  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita', 'sg.level', 'sg.envLevel'];
+  var PK = ['sg.sprouts', 'sg.discovered', 'sg.game', 'sg.hintDone', 'sg.seed', 'sg.vita', 'sg.level', 'sg.envLevel', 'sg.uiLayout'];
   var readJSON = function (k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   var newId = function () { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
   var cleanName = function (n) { return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); };
