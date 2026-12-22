@@ -193,7 +193,7 @@ REGIONS.gridtest = { ...REGIONS.battlelab, name: 'Grid Test Level', world: false
 REGIONS.jawhall = { ...REGIONS.gridtest, name: 'Stripe Jaw Hall', hall: true, swarm: false, icon: '🦓',
   blurb: 'A tall grey stone hall for testing Stripe Jaw. Soldiers can dig into the ground with the Hide order, and the two side rooms have doors you can shut. Stripe Jaw cannot find anyone it cannot reach.',
   pal: { ...REGIONS.gridtest.pal, fog: '#6a6b71', sky: ['#4a4b51', '#6f7076'] } };
-const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72, 24], seedfield: [30, 30], battlelab: [80, 44], gridtest: [80, 64], jawhall: [62, 70] };   // % of the map
+const PINS = { meadow: [52, 82], pinewood: [14, 52], river: [55, 58], frost: [72, 24], seedfield: [30, 30], battlelab: [80, 44], gridtest: [80, 64], jawhall: [77, 81] };   // % of the map
 const LIFT = { x: pathX(0), z: 0 };
 
 
