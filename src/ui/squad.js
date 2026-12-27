@@ -153,7 +153,8 @@ export function createSquads(api) {
     WD = (api.world && api.world()) || null; if (WD) { X0 = WD.bounds.x0; X1 = WD.bounds.x1; Z0 = WD.bounds.z0; } else { X0 = -30; X1 = 30; Z0 = 8; }
     const LEN = api.LEN, W = Math.ceil((X1 - X0) / CELL), H = WD ? Math.ceil((Z0 - WD.bounds.z1) / CELL) : Math.ceil((Z0 + LEN + 6) / CELL);
     Q = { fog: new Uint8Array(W * H), fogW: W, fogH: H, newSeen: 0, land: null, landImg: null, squads: new Map(), sel: new Set(), groups: { A: null, B: null }, point: null, nests: [], caches: [], shots: [], t: 0, uiT: 0, mapT: 0, cleared: false, viewIdx: -1 };
-    const scene = api.scene(), rnd = E.rnd;
+    const scene = api.scene(), rnd = E.rnd, sv = saved(); Q.sv = sv;
+    if (sv && sv.fog) { try { const b = atob(sv.fog); if (b.length === Q.fog.length) for (let i = 0; i < b.length; i++) Q.fog[i] = b.charCodeAt(i) === 1 ? 1 : 0; } catch (e) { /* an unreadable map just starts dark */ } }
     if (WD) { Q.land = new Uint8Array(W * H); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cg = cv.getContext('2d'), COL = { village: '#7fb04a', redwood: '#3f6b3a', thorn: '#4a5046', lava: '#4a3530', desert: '#e2c48a', town: '#7fc25a' };
       cg.fillStyle = '#3f8fc4'; cg.fillRect(0, 0, W, H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = X0 + (i + 0.5) * CELL, z = Z0 - (j + 0.5) * CELL, L = WD.landAt(x, z); if (WD.walkable(x, z, 0)) Q.land[j * W + i] = 1; if (L.d > 0) { cg.fillStyle = COL[WD.isles[L.isle].biome]; cg.fillRect(i, j, 1, 1); } } Q.landImg = cv;
       // the world map picture (Thalrex, 2026-12-22: "Add world map"): every island in its own colours with sandy shores, shallows, bridges and the road, north at the top, 2 px per metre
@@ -172,19 +173,22 @@ export function createSquads(api) {
         Q.worldImg = wc; Q.worldS = S; } }
     // the boss prototype: Stripe Jaw roams the east meadow of the Village Green
     BC = WD ? BOSS : (api.grid && api.grid() && api.grid().boss) || null; BN = (api.bossNav && api.bossNav()) || null;
-    if (BC) { const model = createStripeJaw(), [bx, bz] = BC.home; model.obj.position.set(bx, api.height(bx, bz), bz); model.obj.scale.setScalar(BOSS.scale); model.obj.visible = false; scene.add(model.obj);
+    if (BC && !(WD && sv && sv.boss && sv.boss.dead)) { const model = createStripeJaw(), [bx, bz] = BC.home; model.obj.position.set(bx, api.height(bx, bz), bz); model.obj.scale.setScalar(BOSS.scale); model.obj.visible = false; scene.add(model.obj);
       const bc = document.createElement('canvas'); bc.width = 256; bc.height = 64; const bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(bc), depthTest: false, transparent: true, fog: false })); bar.scale.set(4.2, 1.05, 1); bar.position.y = 6.0; bar.renderOrder = 5; model.obj.add(bar);
       Q.boss = { model, obj: model.obj, bar, bc, x: bx, z: bz, heading: 0, hp: BOSS.hp, max: BOSS.hp, mode: 'roam', mt: 0, cd: 2, t: 0, atk: 0, eaten: 0, belly: [], escaped: 0, lost: 0, lastHit: -99, pause: 2, goal: null, seen: false, dead: false, barKey: '' }; }
     // three Seed Rot camps off the path, deeper = bigger
     ((api.nestSpots && api.nestSpots()) || [[-30, 1], [-55, -1], [-78, 1]]).forEach(([a, b, abs], i) => { const z = abs ? b : a, x = abs ? a : api.pathX(a) + b * (7 + rnd() * 2); const obj = nestMesh(); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj);
       const n = { i, x, z, obj, hp: 260 + i * 120, max: 260 + i * 120, dead: false, spawnT: 4, guards: [], r: 1.4 }; api.E().colliders.push(n.coll = { x, z, r: 1.3 }); Q.nests.push(n);
-      for (let k = 0; k < 3 + i; k++) spawnGuard(n); });
+      if (sv && sv.nests && sv.nests[i]) { n.dead = true; obj.userData.cloud.visible = false; obj.userData.glow.visible = false; obj.userData.hb.visible = false; obj.scale.set(1, 0.4, 1); } else for (let k = 0; k < 3 + i; k++) spawnGuard(n); });
     // resources hidden in the fog
     const kinds = ['seeds', 'dew', 'coins', 'dew', 'seeds', 'coins'];
     (WD ? [...kinds, ...kinds] : kinds).forEach((kind, i) => { let x, z, t = 0; do { if (WD) { const q = WD.randLand(rnd); x = q.x; z = q.z; } else { z = -12 - rnd() * (LEN - 22); x = api.pathX(z) + (rnd() < 0.5 ? -1 : 1) * (4 + rnd() * 8); } t++; } while (t < 30 && (api.blocked(x, z, 0.8) || Q.caches.some((c) => Math.hypot(c.x - x, c.z - z) < 8)));
       const obj = cacheMesh(kind); obj.position.set(x, api.height(x, z), z); obj.visible = false; scene.add(obj); Q.caches.push({ kind, x, z, obj, taken: false }); });
+    if (sv && sv.caches) Q.caches.forEach((c, i) => { const s = sv.caches[i]; if (s && s[2] && Math.abs(s[0] - c.x) < 0.6 && Math.abs(s[1] - c.z) < 0.6) { c.taken = true; scene.remove(c.obj); } });
     // each Sprout gets a squad: the leader 10, the others 3 (dev numbers; change with the 🧪 buttons)
-    E.team.forEach((m, i) => { const sq = { m, size: i === E.lead ? SQUAD_MAX : 3, units: [], col: CMD_COL[i % CMD_COL.length] }; Q.squads.set(m, sq); fillSquad(sq, true); });
+    E.team.forEach((m, i) => { const ss = sv && sv.squads && sv.squads[m.key], sq = { m, size: ss ? Math.max(1, Math.min(SQUAD_MAX, ss.size | 0)) : i === E.lead ? SQUAD_MAX : 3, units: [], col: CMD_COL[i % CMD_COL.length] }; Q.squads.set(m, sq); fillSquad(sq, true);
+      if (ss && Array.isArray(ss.units)) sq.units.forEach((u, k) => { const s = ss.units[k]; if (!s || s[0] !== u.type) return; u.xp = +s[2] || 0; u.lv = Math.max(1, Math.min(LV_XP.length, s[1] | 0)); u.max = u.T.hp * (1 + (u.lv - 1) * 0.15); u.hp = u.max; if (u.lv > 1) { u.obj.userData.star.visible = true; u.obj.userData.star.scale.setScalar(0.8 + u.lv * 0.25); } }); });
+    if (sv) { Q.cleared = !!sv.cleared; api.feed(`💾 Battle progress loaded: ${[...Q.squads.values()].reduce((a, s) => a + s.units.length, 0)} soldiers, ${Q.nests.filter((n) => n.dead).length} camps already down`, 'grow'); }
     for (const u of squadOf(api.lead()).units) Q.sel.add(u); Q.selName = 'all';
     for (const f of E.foes) if (!f.elder && !f.camp && Math.hypot(f.obj.position.x - api.LIFT.x, f.obj.position.z - api.LIFT.z) < 14) { f.obj.position.z -= 16; f.home.z -= 16; }
     reveal(api.LIFT.x, api.LIFT.z, 10);
@@ -200,6 +204,19 @@ export function createSquads(api) {
     return u;
   }
   /** keep the squad at its size: new slots get a soldier, extra slots are sent home. */
+  // ---- saving: soldiers and their levels, the uncovered map, broken camps, opened caches and Stripe Jaw, per level ----
+  const saved = () => { try { const s = api.S && api.S(), k = api.region && api.region(); return (s && s.battle && k && s.battle[k]) || null; } catch (e) { return null; } };
+  function saveNow(loud) {
+    if (!Q || !api.S) return false; const s = api.S(), k = api.region(); if (!s || !k) return false;
+    let fog = ''; { const f = Q.fog, CH = 8192; for (let i = 0; i < f.length; i += CH) fog += String.fromCharCode.apply(null, f.subarray(i, i + CH)); fog = btoa(fog); }
+    const squads = {}; for (const [m, sq] of Q.squads) squads[m.key] = { size: sq.size, units: sq.units.map((u) => (u.dead ? [u.type, 1, 0] : [u.type, u.lv, Math.round(u.xp)])) };
+    const B = Q.boss, was = Q.sv && Q.sv.boss;
+    const rec = { v: 1, at: Date.now(), fog, squads, nests: Q.nests.map((n) => (n.dead ? 1 : 0)), caches: Q.caches.map((c) => [+c.x.toFixed(1), +c.z.toFixed(1), c.taken ? 1 : 0]), cleared: !!Q.cleared, boss: B ? { dead: !!B.dead, hp: Math.round(B.hp) } : was || null };
+    const sig = JSON.stringify([rec.squads, rec.nests, rec.caches, rec.boss, rec.cleared]) + fog.length + ':' + Q.fog.reduce((a, b) => a + b, 0);
+    if (sig === Q.saveSig && !loud) return true; Q.saveSig = sig;
+    (s.battle = s.battle || {})[k] = rec; try { api.save(); } catch (e) { if (loud) api.toast('⚠️ Could not save', 1800); return false; }
+    if (loud) api.toast('💾 Saved', 1400); return true; }
+  function resetSave() { const s = api.S && api.S(), k = api.region && api.region(); if (s && s.battle && k) { delete s.battle[k]; try { api.save(); } catch (e) { /* nothing to do */ } } if (Q) { Q.noSave = true; } }
   function fillSquad(sq, quiet) {
     while (sq.units.length < sq.size) { const slot = sq.units.length; sq.units.push(makeUnit(sq, slot % 5 < 3 ? 'sprig' : 'pod', slot, quiet)); }
     while (sq.units.length > sq.size) { const u = sq.units.pop(); api.scene().remove(u.obj); Q.sel.delete(u); }
@@ -474,6 +491,7 @@ export function createSquads(api) {
       if (u.order === 'heal') { u.hp = Math.min(u.max, u.hp + dt * (foeNear8(u) ? 3 : 7)); if (u.hp >= u.max) { u.order = 'follow'; api.feed(`💚 ${u.name} is healed and back in support`, 'grow'); sync(true); } }
       else if (!foeNear8(u)) u.hp = Math.min(u.max, u.hp + dt * 1.5); } }
     bossTick(dt);
+    Q.saveT = (Q.saveT || 0) + dt; if (Q.saveT > 12 && !Q.noSave) { Q.saveT = 0; saveNow(false); }   // autosave (wall-clock seconds of play)
     // shots
     for (let i = Q.shots.length - 1; i >= 0; i--) { const s = Q.shots[i]; s.t += dt; const k = Math.min(1, s.t / s.life); s.m.position.set(s.x0 + (s.tx - s.x0) * k, s.y0 + (s.ty - s.y0) * k + Math.sin(k * Math.PI) * 0.8, s.z0 + (s.tz - s.z0) * k);
       if (k >= 1) { api.scene().remove(s.m); s.m.geometry.dispose(); s.m.material.dispose(); Q.shots.splice(i, 1); try { s.onHit(); } catch (e) {} } }
@@ -507,11 +525,11 @@ export function createSquads(api) {
     else { api.coins(api.lead(), 25); api.toast('🪙 Coin stash: +25', 1400); }
     void units; api.feed(`${C.icon} ${who.name || 'A soldier'} took the ${C.name}: ${C.desc}`, 'grow');
   }
-  function finish() { if (!Q) return; for (const u of allUnits()) api.scene().remove(u.obj); if (Q.boss) { api.scene().remove(Q.boss.obj); Q.boss.bar.material.map.dispose(); Q.boss.bar.material.dispose(); Q.boss.model.dispose(); } Q = null; sync(); }
+  function finish() { if (!Q) return; if (!Q.noSave) saveNow(false); for (const u of allUnits()) api.scene().remove(u.obj); if (Q.boss) { api.scene().remove(Q.boss.obj); Q.boss.bar.material.map.dispose(); Q.boss.bar.material.dispose(); Q.boss.model.dispose(); } Q = null; sync(); }
 
   /** heal every living soldier by a share of its health (the Healing Bloom summon); returns how many */
   function healAll(frac) { if (!Q) return 0; let n = 0; for (const sq of Q.squads.values()) for (const u of sq.units) if (!u.dead) { u.hp = Math.min(u.max, u.hp + u.max * frac); n++; } return n; }
-  return { setup, tick, targetFor, hurtUnit, finish, healAll, active: () => !!Q,
+  return { setup, tick, targetFor, hurtUnit, finish, healAll, saveNow, resetSave, hasSave: () => !!saved(), active: () => !!Q,
     state: () => Q && { squads: [...Q.squads.values()].map((sq) => ({ who: sq.m.name, size: sq.size, units: sq.units.map((u) => ({ type: u.type, lv: u.lv, xp: u.xp, hp: Math.round(u.hp), dead: u.dead, order: u.order, x: +u.pos.x.toFixed(1), z: +u.pos.z.toFixed(1) })) })),
       picked: pickedUnits().length, seen: +(Q.fog.reduce((a, b) => a + b, 0) / Q.fog.length).toFixed(3), nests: Q.nests.map((n) => ({ seen: !!n.seen, dead: n.dead, hp: Math.round(n.hp), guards: n.guards.filter((f) => !f.dead).length, x: +n.x.toFixed(1), z: +n.z.toFixed(1) })), caches: Q.caches.map((c) => ({ kind: c.kind, seen: !!c.seen, taken: c.taken })), fallen: Q.fallen || 0 },
     boss: () => (Q && Q.boss ? { hp: Math.round(Q.boss.hp), max: Q.boss.max, atk: Q.boss.atk, eaten: Q.boss.eaten, belly: Q.boss.belly.length, escaped: Q.boss.escaped, lost: Q.boss.lost, mode: Q.boss.mode, dead: Q.boss.dead, seen: Q.boss.seen, x: +Q.boss.x.toFixed(1), z: +Q.boss.z.toFixed(1), joints: Q.boss.model.joints() } : null),
