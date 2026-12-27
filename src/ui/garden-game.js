@@ -240,6 +240,11 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
     if (!sp) { S.cross.splice(i, 0, x); save(); return null; }
     S.stats[sp.key] = newStats(x.seed, x.vita, true); S.stats[sp.key].parents = x.parents; save(); render(); onChange(); return sp;
   }
+  /** a Sprout crossed with a wild one on a campaign comes home: planted at once when there is room, else kept as a cross seed */
+  function adoptCross(sp, name, wild) {
+    const x = { id: 'x' + Date.now().toString(36), seed: sp.seed, vita: sp.vita, name, parents: [sp.name, `wild ${wild}`] }; S.cross.push(x); save();
+    if (garden.list.length >= garden.max) return 'seed'; plantCross(x.id).catch(() => {}); return 'planted';
+  }
   // ---- cross-breeding (fixed: parents' seed drops are real inventory, the check uses them)
   function canCross(a, b) {
     if (!a || !b || a === b) return 'Pick two different Sprouts.';
@@ -426,5 +431,5 @@ export function createGardenGame({ garden, voice = null, getWeather = () => ({})
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && panelOpen) setOpen(false); });
   if (S.awayMins > 5 && Object.keys(S.stats).length) setTimeout(() => notify('Welcome back!', `You were away ${S.awayMins >= 60 ? Math.round(S.awayMins / 60) + ' h' : Math.round(S.awayMins) + ' min'}. Check on your Sprouts in the Garden.`), 2500);
   badge();
-  return { state: () => S, statsOf, bagOps, coinOps, cooling, maxHealth, expNeed, itemIcon, itemName, careFromView, onEvent, onRemove, update, plant, plantCross, cross, canCross, buy, act, setOpen, isOpen: () => panelOpen, render, gainExp, mood, favoured, save, seek };
+  return { state: () => S, statsOf, bagOps, coinOps, cooling, maxHealth, expNeed, itemIcon, itemName, careFromView, onEvent, onRemove, update, plant, plantCross, adoptCross, cross, canCross, buy, act, setOpen, isOpen: () => panelOpen, render, gainExp, mood, favoured, save, seek };
 }
