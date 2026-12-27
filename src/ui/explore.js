@@ -30,7 +30,7 @@ import { TOWN_ROADS } from './town.js';
 import { createUiEdit } from './ui-edit.js';
 import { createGridLevel, GRID as GRID0 } from './gridlevel.js';
 import { createJawHall, HALL } from './jawhall.js';
-import { createRoam } from './roam.js';
+import { createRoam, awayRun } from './roam.js';
 import { createCamps } from './camp.js';
 let GRID = GRID0;   // the flat level that is open: the grid test level or the Stripe Jaw hall
 import { createBlueHouse, houseLevel } from './structures.js';
@@ -672,7 +672,20 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     if (stt.health < maxHealth(stt) * 0.3) return `${s.name} is too hurt to explore. Let it rest and eat first.`;
     if (stt.energy < 20) return `${s.name} is too tired. Let it nap first.`;
     return ''; }
-  function open(s, startRegion) { closeRunReport();
+  /** the Sprout left roaming carried on while the game was closed: work out what it did, save it, and show a short report */
+  function awayCheck() { try { const St = S(), a = St && St.away; if (!a || (E && E.phase)) return null; const sp = garden.list.find((x) => x.key === a.key); if (!sp) return null; const st = game.statsOf(sp); ensureEco(st);
+      const r = awayRun(St, st, { now: Date.now(), grid: !!(REGIONS[a.region] && REGIONS[a.region].grid), addCoins, bagAdd, maxHealth }); if (!r) return null; game.save(); game.render && game.render(true);
+      const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), h = Math.floor(r.mins / 60), mm = r.mins % 60, place = (REGIONS[r.region] && REGIONS[r.region].name) || 'the Lowlands';
+      const d = document.createElement('div'); d.className = 'cg-away'; d.style.cssText = 'position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(10,8,20,.55);font:600 14px/1.45 Nunito,system-ui,sans-serif';
+      d.innerHTML = `<div style="width:min(400px,88vw);background:#221f33;color:#fff;border:1.5px solid rgba(255,255,255,.3);border-radius:18px;padding:16px 18px"><h3 style="margin:0 0 8px;font-size:18px">🧠 While you were away</h3>
+        <p style="margin:6px 0">${esc(r.name)} kept roaming ${esc(place)} for ${h ? h + ' h ' : ''}${mm} min${r.capped ? ' (8 hours is the most that counts)' : ''}.</p>
+        <p style="margin:6px 0">⚔️ ${r.fights} fight${r.fights === 1 ? '' : 's'}: won ${r.wins}, backed off from ${r.fled}. Rested ${r.rests} time${r.rests === 1 ? '' : 's'}.</p>
+        <p style="margin:6px 0">🪙 ${r.coins} coins · 🥬 found ${r.food} food, ate ${r.ate}${r.kept ? ', bag was full for ' + r.kept : ''}</p>
+        ${r.twig || r.rock ? `<p style="margin:6px 0">🪵 ${r.twig} twigs · 🪨 ${r.rock} rocks${r.camps ? ` · 🏕️ built ${r.camps} camp${r.camps === 1 ? '' : 's'}` : ''}</p>` : ''}
+        <p style="margin:6px 0;opacity:.8">It is still roaming. Steer it yourself on a trip to call it back.</p>
+        <div style="display:flex;gap:8px;margin-top:12px"><button type="button" data-k="ok" style="flex:1;font:inherit;font-weight:900;border:0;border-radius:999px;padding:10px;background:#7ed957;color:#17301a">Nice!</button><button type="button" data-k="home" style="flex:1;font:inherit;font-weight:900;border:1.5px solid rgba(255,255,255,.4);border-radius:999px;padding:10px;background:none;color:#fff">Call it home</button></div></div>`;
+      d.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.k === 'home') { delete S().away; game.save(); } d.remove(); }); document.body.appendChild(d); return r; } catch (er) { console.error('explore away', er); return null; } }
+  function open(s, startRegion) { closeRunReport(); awayCheck();
     if (active) return false; leadSp = s || garden.list.find((x) => x.ready); if (!leadSp || !leadSp.ready) { notify('Plant a Sprout first.', 'Explorers need a grown Sprout.'); return false; }
     active = true; document.body.classList.add('exp-on'); ui.classList.remove('play'); mapEl.style.display = 'block'; endEl.classList.remove('on'); npcEl.classList.remove('on'); canvas.style.display = 'none';
     crew = [leadSp, ...garden.list.filter((x) => x !== leadSp && x.ready && !canGo(x))].slice(0, 3);
@@ -1278,6 +1291,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   function worldCatchUp(dt) { catchT -= dt; if (catchT > 0) return; catchT = 1; const L = lead(); if (L.onLedge || L.lvl) return;
     E.team.forEach((m, i) => { if (m === L || m.out || m.onLedge || m.carry) return; if (Math.hypot(m.pos.x - L.pos.x, m.pos.z - L.pos.z) < 34) return; const q = dryNear(L.pos.x + (i % 2 ? 1.4 : -1.4), L.pos.z + 1.2, pathX); m.pos.x = q.x; m.pos.z = q.z; m.pos.y = height(q.x, q.z); m.lvl = 0; m.vel.set(0, 0, 0); burst(q.x, m.pos.y + 0.5, q.z, '#ffffff', 8, 1.5); }); }
   function moveMember(m, mx, mz, speed, dt) {
+    if (m.perch) { const moving = camps.perch(m, dt); if (!(m.onceT > 0)) play(m, moving ? 'Walk' : 'Idle', moving ? { ts: 1.4 } : undefined); return 0; }   // climbing a great tree or sitting up in it
     const spd = speed * (1 + (m.gb ? m.gb.speed : 0)); tv.set(mx * spd, 0, mz * spd); m.vel.lerp(tv, 1 - Math.exp(-dt * 10));
     let nx = m.pos.x + m.vel.x * dt, nz = m.pos.z + m.vel.z * dt;
     if (HL && HL.move(m, nx, nz)) { const v = Math.hypot(m.vel.x, m.vel.z);   // on the house's stair or deck
@@ -1440,7 +1454,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     for (const f of E.foes) { if (f.dead) continue; const o = f.obj; f.phase += dt; f.cd = Math.max(0, f.cd - dt);
       if (f.burn) { f.burn -= dt; f.hp -= dt * 6; f.burnAcc = (f.burnAcc || 0) + dt * 6; if (f.burnAcc >= 5) { dmgPop(f.obj.position, 1.3 * f.obj.scale.y, Math.round(f.burnAcc), 'w', 'burn'); f.burnAcc = 0; } if (f.hp <= 0) { killFoe(f, f.hitBy ? [...f.hitBy] : []); continue; } }
       if (f.taunt) { f.taunt.t -= dt; if (f.taunt.t <= 0 || f.taunt.m.out) f.taunt = null; }
-      let tgt = null, d = 1e9, best = 1e9; for (const m of alive()) { if (m.onLedge || m.lvl) continue; const dd = dist2(m.pos, o.position); let sc = dd - (f.threat ? Math.min(2.5, (f.threat.get(m) || 0) / 15) : 0); if (f.taunt && f.taunt.m === m && dd < f.sense * 1.7) sc -= 50; if (sc < best) { best = sc; d = dd; tgt = m; } }
+      let tgt = null, d = 1e9, best = 1e9; for (const m of alive()) { if (m.onLedge || m.lvl || m.perch) continue; const dd = dist2(m.pos, o.position); let sc = dd - (f.threat ? Math.min(2.5, (f.threat.get(m) || 0) / 15) : 0); if (f.taunt && f.taunt.m === m && dd < f.sense * 1.7) sc -= 50; if (sc < best) { best = sc; d = dd; tgt = m; } }
       { const lim = tgt && !(f.taunt && f.taunt.m === tgt) ? d : (tgt ? 0 : 1e9); const ru = rts.targetFor(f, lim); if (ru) { tgt = ru.u; d = ru.d; } const su = squads.targetFor(f, ru ? ru.d : lim); if (su) { tgt = su.u; d = su.d; } }
       if (f.pack) { const P = f.pack; if (P.tgt && (P.until < E.t || P.tgt.dead || (P.tgt.st && P.tgt.st.health <= 0))) P.tgt = null;   // a pack shares one target: when one Swarmer spots you, all of them rush
         if (tgt && d < f.sense && !P.tgt) { P.tgt = tgt; P.until = E.t + 9; if (!P.called || E.t - P.called > 12) { P.called = E.t; feed(`🐜 A swarm of ${P.n} Swarmers is rushing ${tgt.name || 'your squad'}!`, 'help'); } } else if (tgt && d < f.sense) P.until = E.t + 9;
@@ -1506,7 +1520,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   // hand-in), crack geodes, forage within reach, push on toward the Elder and the chest, and head back to the Cloud Lift when
   // the bags are full, someone is badly hurt, or the trip has run long. The player can take over any time (stick or the pill).
   const autoBtn = $('.exp-auto');
-  function setAuto(on, quiet = false) { if (!E) return; E.auto = on; if (!on && E.roam) { E.roam = false; roam.stop(); } autoBtn.textContent = on ? (E.roam ? '🧠 Roaming · tap to steer' : '🌿 On their own · tap to steer') : '🌿 Let them explore'; autoBtn.classList.toggle('on', on);
+  function setAuto(on, quiet = false) { if (!E) return; E.auto = on; if (!on && E.roam) { E.roam = false; roam.stop(false); } autoBtn.textContent = on ? (E.roam ? '🧠 Roaming · tap to steer' : '🌿 On their own · tap to steer') : '🌿 Let them explore'; autoBtn.classList.toggle('on', on);
     if (!quiet) { toast(on ? 'The Sprouts explore on their own' : `You steer ${lead().name}`, 1400); if (on) say(lead(), 'cheer', '🧭', `🧭 ${lead().name} leads the way`); } }
   autoBtn.addEventListener('click', () => { if (E && E.phase === 'play') setAuto(!E.auto); });
   /** autonomous roam: the leader looks after itself and learns paths, powers and food spots (ui/roam.js) */
@@ -1557,6 +1571,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
         else if (G.kind === 'ledge') say(L, 'curious', '☁️', `☁️ ${L.name} spots a sky ledge and calls ${nimbusOf().name}`);
         else if (G.kind === 'onward' && Math.random() < 0.4) say(L, 'happy', '🧭', null); } }
     const G = A.goal, sp = (L.st.energy < 5 ? 0.6 : 1); let tx = L.pos.x, tz = L.pos.z, near = 0.5;
+    if (L.perch && G.kind !== 'rest') { camps.down(); moveMember(L, 0, 0, 0, dt); return; }
     if (G.kind === 'home') { tx = LIFT.x; tz = LIFT.z; near = 0.8; if (Math.hypot(L.pos.x - LIFT.x, L.pos.z - LIFT.z) < 1.4 && E.t > 4) { finish(true); return; } }
     else if (G.kind === 'fight') { const f = G.f; if (f.dead) { A.t = 0; } else { tx = f.obj.position.x; tz = f.obj.position.z; near = 1.6; E.focus = f;
       if (E.roam && A.powT <= 0 && dist2(f.obj.position, L.pos) < 6.5) { A.powT = 1.3; const ready = []; if (L.abil.id !== 'nimbus' && L.abil.id !== 'lure' && !(L.abCd > 0)) ready.push(L.abil.id); if (E.R.battle) for (const id in SUMMONS) if (!SUMMONS[id].conjure && !((E.sum || {})[id] > 0)) ready.push('sum:' + id);
@@ -1567,7 +1582,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     else if (G.kind === 'npc') { tx = E.npc.x; tz = E.npc.z + 1.6; near = 0.6; if (dist2(L.pos, { x: tx, z: tz }) < 1.4) { autoNpc(dt); moveMember(L, 0, 0, 0, dt); return; } }
     else if (G.kind === 'loot') { tx = G.x; tz = G.z; near = 0.2; if (!E.loot.includes(G.ref)) A.t = 0; }
     else if (G.kind === 'go') { tx = G.x; tz = G.z; near = 0.8; }
-    else if (G.kind === 'rest') { tx = G.x ?? LIFT.x; tz = G.z ?? LIFT.z; near = 0.9; if (Math.hypot(L.pos.x - tx, L.pos.z - tz) < 1.8) { L.st.energy = Math.min(100, L.st.energy + 9 * dt); L.st.health = Math.min(maxHealth(L.st), L.st.health + 5 * dt); moveMember(L, 0, 0, 0, dt); return; } }
+    else if (G.kind === 'rest') { tx = G.x ?? LIFT.x; tz = G.z ?? LIFT.z; near = 0.9; if (L.perch || Math.hypot(L.pos.x - tx, L.pos.z - tz) < 1.8) { if (G.x != null && !L.perch) camps.up(); L.st.energy = Math.min(100, L.st.energy + 9 * dt); L.st.health = Math.min(maxHealth(L.st), L.st.health + 5 * dt); moveMember(L, 0, 0, 0, dt); return; } }
     else if (G.kind === 'geode') { tx = G.x; tz = G.z; near = 0.3; if (G.ref.done) A.t = 0; }
     else if (G.kind === 'push') { const sp = pushSpot(G.ref, L); tx = sp.x; tz = sp.z; near = 0.3; if (G.ref.done) A.t = 0; }
     else if (G.kind === 'chest') { tx = E.chest.x; tz = E.chest.z + 1.2; near = 0.4; }
@@ -1785,7 +1800,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
   const rts = createRTS({ ui, scene: () => scene, E: () => E, camera: () => camera, region: () => region, S, save: () => game.save(), height, pathX, LIFT, lead: () => lead(), alive: () => alive(), dist2,
     nearestFoe: (p, r) => nearestFoe(p, r), hitFoe: (...a) => hitFoe(...a), killFoe: (...a) => killFoe(...a), spawnFoe: (...a) => spawnFoe(...a), dmgPop: (...a) => dmgPop(...a), burst: (...a) => burst(...a),
     toast: (...a) => toast(...a), feed: (...a) => feed(...a), say: (...a) => say(...a), blocked: (...a) => blocked(...a), esc });
-  const camps = createCamps({ ui, E: () => E, S, save: () => game.save(), region: () => region, scene: () => scene, height, LIFT, alive: () => alive(), lead: () => lead(), blocked: (x, z, r) => blocked(x, z, r), nearestFoe: (p, r) => nearestFoe(p, r), maxHealth, dist: dist2,
+  const camps = createCamps({ ui, E: () => E, S, save: () => game.save(), region: () => region, scene: () => scene, height, LIFT, alive: () => alive(), lead: () => lead(), team: () => E.team, blocked: (x, z, r) => blocked(x, z, r), nearestFoe: (p, r) => nearestFoe(p, r), maxHealth, dist: dist2,
     colliders: () => E.colliders, burst: (...a) => burst(...a), feed: (...a) => feed(...a), toast: (...a) => toast(...a),
     spot: (rnd, off) => { if (isWorld) return { x: LIFT.x + (rnd() - 0.5) * 70, z: LIFT.z - 4 - rnd() * 60 }; const z = -6 - rnd() * (LEN - 14), x = pathX(z) + (rnd() < 0.5 ? -1 : 1) * off; return { x, z }; } });
   const roam = createRoam({ extra: (m) => camps.auto(m), restSpot: (p) => camps.restSpot(p), E: () => E, S, save: () => game.save(), region: () => region, alive: () => alive(), dist2, LIFT, nearestFoe: (p, r) => nearestFoe(p, r), blocked: (x, z, r) => blocked(x, z, r), maxHealth, bagCount, bagTake, bagRoom,
@@ -1829,7 +1844,7 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
       html = why === 'faint' ? `<h3>💫 The team fainted!</h3><p>Friendly clouds carried everyone home, but their bags spilled in the Lowlands.</p><p>Let them eat, drink and rest before the next trip.</p>` : `<h3>Came home early</h3><p>The bags were left behind.</p>`;
     }
     try { E.report = runReport(!!ok, home); S().lastRun = E.report; } catch (er) { console.error('run report', er); }
-    roam.stop(); camps.finish(); rts.finish(); squads.finish(); game.save(); game.render(true);
+    roam.stop(true); camps.finish(); rts.finish(); squads.finish(); game.save(); game.render(true);
     endEl.innerHTML = html + `<div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button class="exp-btn go" type="button" data-a="home">${labOnly() ? 'Back to the lab' : 'Back to the island'}</button></div>`; endEl.classList.add('on');
   }
   /** the trip summary shown on the home base (and kept as lastRun) */
@@ -1852,6 +1867,6 @@ export function createExplore({ game, garden, notify = () => {}, onStart = () =>
     const lead0 = leadSp, r0 = region === 'gridtest' || region === 'jawhall' ? region : 'battlelab'; close(); if (labOnly()) open(lead0, r0);   // the lab has no island: straight back to its map
     if (rep) setTimeout(() => showRunReport(rep), 350); });
 
-  return { open, close, editUI: (on = true) => UE && UE.open(on), resetUI: () => UE && UE.reset(), _ue: () => UE, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
-    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _roam: (on = true) => setRoam(on), _camps: () => camps, _roamer: () => roam, _know: showKnow, _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, memory: () => (active && renderer ? { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, region: E ? region : null, ...(WORLD ? { sections: WORLD.stats() } : {}) } : null), _world: () => WORLD, _summon: (id) => summon(id), _art: () => Object.fromEntries(Object.entries(ART).map(([k, v]) => [k, v.ok])), _free: (on, x, z) => { if (on != null) setFree(on); if (x != null) { freeAt.x = x; freeAt.z = z; } return { mode: camMode, at: { ...freeAt }, call: E && E.call }; }, _call: callSprout, _lock: (on) => { setLock(on ?? camMode !== 'lock'); return camMode; }, _nav: () => HL, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };
+  return { open, close, awayCheck, editUI: (on = true) => UE && UE.open(on), resetUI: () => UE && UE.reset(), _ue: () => UE, active: () => active, lastRun: () => showRunReport(S().lastRun), state: () => (E ? { phase: E.phase, lead: E.lead, team: E.team.map((m) => ({ name: m.name, out: m.out, hp: Math.round(m.st.health), bag: bagUsed(m.st), pos: m.pos.toArray().map((v) => +v.toFixed(1)), task: m.ai.task && m.ai.task.kind })), foes: E.foes.filter((f) => !f.dead).length, kills: E.kills, chest: !!(E.chest && E.chest.open), near: E.near } : { phase: active ? 'map' : 'off' }),
+    _E: () => E, _teleport: (x, z, all = true) => { if (!E) return; E.team.forEach((m, i) => { if (all || i === E.lead) { m.pos.x = x + (i ? (i === 1 ? -1 : 1) : 0); m.pos.z = z + (i ? 1 : 0); } }); }, _attack: () => attack(lead()), _combo: doCombo, _auto: (on = true) => setAuto(on), _roam: (on = true) => setRoam(on), _awayBack: (ms) => { const a2 = S().away; if (a2) { a2.at -= ms; game.save(); } return a2; }, _camps: () => camps, _roamer: () => roam, _know: showKnow, _goal: () => E && E.AP && E.AP.goal && E.AP.goal.kind, _talk: npcTalk, _finish: finish, _abil: (i) => E && useAbil(E.team[i ?? E.lead]), _pow: () => { const o = E && powOwner(); return o && { name: o.m.name, down: !!o.down, txt: powBtn.querySelector('small').textContent }; }, _crew: () => crew, _rts: () => rts, _sq: () => squads, _cam: (k) => { if (k) setCam(k); return camMode; }, _step: (mx, mz, n = 1) => { const L = lead(); let v = 0; for (let i = 0; i < n; i++) v = moveMember(L, mx, mz, 3.6, 0.05); return v; }, memory: () => (active && renderer ? { textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, region: E ? region : null, ...(WORLD ? { sections: WORLD.stats() } : {}) } : null), _world: () => WORLD, _summon: (id) => summon(id), _art: () => Object.fromEntries(Object.entries(ART).map(([k, v]) => [k, v.ok])), _free: (on, x, z) => { if (on != null) setFree(on); if (x != null) { freeAt.x = x; freeAt.z = z; } return { mode: camMode, at: { ...freeAt }, call: E && E.call }; }, _call: callSprout, _lock: (on) => { setLock(on ?? camMode !== 'lock'); return camMode; }, _nav: () => HL, _house: () => HB && { lvl: E.team.map((m) => m.lvl || 0), local: E.team.map((m) => { const p = HOUSE.toLocal(m.pos.x, m.pos.z); return { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(m.pos.y - HOUSE.y0).toFixed(2) }; }), toWorld: HOUSE.toWorld, dbg: (on) => { HB.dbg.visible = on ?? !HB.dbg.visible; return HB.dbg.visible; }, upper: HB.upper.visible, roof: HB.roof.visible }, regions: REGIONS };
 }

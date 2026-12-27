@@ -22,11 +22,12 @@ export function createRoam(api) {
   function start(m) {
     const { K, G } = know(m); K.trips++; for (const k in G.cells) { G.cells[k][1] *= 0.8; if (G.cells[k][1] < 0.05) G.cells[k][1] = 0; }   // old scares fade a little each trip
     R = { m, K, G, cur: null, curT: 0, path: null, pathT: 0, probes: [], t: 0, cellT: 0, saveT: 0, said: {}, visited: new Set(), resting: false, eatCd: 0, fightHp: null, fightF: null };
+    api.S().away = { key: m.key, name: m.name, region: api.region(), at: Date.now() };   // it keeps roaming while the game is closed (see awayRun)
     const nf = G.food.length, nc = Object.keys(G.cells).length;
     api.feed(K.trips > 1 && (nf || nc) ? `🧠 ${m.name} roams on its own. It remembers ${nc} places and ${nf} food spot${nf === 1 ? '' : 's'} here` : `🧠 ${m.name} roams on its own and starts learning this place`, 'grow');
   }
-  function stop() { if (R) { persist(); R = null; } }
-  function persist() { if (!R) return; const cs = R.G.cells, ks = Object.keys(cs); if (ks.length > 1500) for (const k of ks) if (cs[k][0] < 1 && cs[k][1] < 0.2) delete cs[k];   // keep the save small
+  function stop(keepAway) { if (!R) return; if (!keepAway) delete api.S().away; persist(); R = null; }
+  function persist() { if (!R) return; { const a = api.S().away; if (a) a.at = Date.now(); } const cs = R.G.cells, ks = Object.keys(cs); if (ks.length > 1500) for (const k of ks) if (cs[k][0] < 1 && cs[k][1] < 0.2) delete cs[k];   // keep the save small
     for (const k in cs) { cs[k][0] = +cs[k][0].toFixed(1); cs[k][1] = +cs[k][1].toFixed(2); } try { api.save(); } catch (e) { /* saved next time */ } }
 
   // ---- power: try each one, measure what it did, prefer the best ----
@@ -119,4 +120,33 @@ export function createRoam(api) {
     const foes = Object.keys(K.foe).map((n) => ({ foe: n, met: K.foe[n].met, won: K.foe[n].won, cost: K.foe[n].met ? +(K.foe[n].cost / K.foe[n].met).toFixed(1) : 0 }));
     return { trips: K.trips, places: cs.length, danger: cs.filter((c) => c[1] >= 2).length, food: G.food.length, eaten: K.eaten, fled: K.fled, pow, foes }; }
   return { goal, tick, stop, used, onHit, power, route, onHurt, onKill, onLoot, summary, active: () => !!R, _R: () => R };
+}
+
+/**
+ * The Sprout that was left roaming carried on while the game was closed. Nothing ran meanwhile: this works out, from the
+ * time away and from what the Sprout has learned, what it would have done, applies it to the save and returns a report.
+ * S: game state. st: that Sprout's stats. o: { now, grid (true if the level has no great trees), addCoins, bagAdd, maxHealth }.
+ */
+export function awayRun(S, st, o) {
+  const a = S.away; if (!a || !st) return null; const mins = Math.min(480, (o.now - a.at) / 60000); if (!(mins >= 3)) return null;
+  const K = S.roam && S.roam[a.key]; if (!K) { a.at = o.now; return null; }
+  const G = (K.regions[a.region] = K.regions[a.region] || { cells: {}, food: [] }), rnd = () => Math.random();
+  // how well it copes: its record against the foes it knows (a newcomer is careful and slow)
+  let met = 0, won = 0, cost = 0; for (const n in K.foe) { met += K.foe[n].met; won += K.foe[n].won; cost += K.foe[n].cost; }
+  const skill = met ? Math.max(0.35, Math.min(0.97, won / met)) : 0.5, each = met ? cost / met : 8, known = Math.min(1, Object.keys(G.cells).length / 120);
+  const fights = Math.round(mins * (0.18 + 0.12 * known) * (0.8 + rnd() * 0.4)), wins = Math.round(fights * skill), fled = fights - wins;
+  const rests = Math.max(0, Math.round(fights * each / Math.max(40, o.maxHealth(st))));
+  const food = Math.round(mins * (0.06 + Math.min(12, G.food.length) * 0.012) * (0.8 + rnd() * 0.4)), ate = Math.min(food, Math.round(mins / 14) + rests);
+  const coins = Math.round(wins * (1.2 + rnd() * 0.6));
+  const names = Object.keys(K.foe); for (let i = 0; i < fights && names.length; i++) { const f = K.foe[names[(rnd() * names.length) | 0]]; f.met++; if (i < wins) f.won++; f.cost += each * (i < wins ? 1 : 0.4); }
+  K.eaten += ate; K.fled += fled; K.trips++; G.far = (G.far || 0) + Math.round(mins * 0.5);
+  o.addCoins(st, coins); let kept = 0; for (let i = 0; i < food - ate; i++) if (!o.bagAdd(st, { k: 'food', id: rnd() < 0.25 ? 'nectar' : 'leaf', n: 1 })) kept++;
+  st.health = o.maxHealth(st); st.energy = Math.max(st.energy || 0, 70);
+  // twigs and rocks for camps: gather, craft, and build while a great tree is free
+  S.camp = S.camp || { mats: { twig: 0, rock: 0, twine: 0, rope: 0 }, built: {} }; const m = S.camp.mats, twig = o.grid ? 0 : Math.round(mins * 0.22), rock = o.grid ? 0 : Math.round(mins * 0.07); m.twig = (m.twig | 0) + twig; m.rock = (m.rock | 0) + rock; m.twine |= 0; m.rope |= 0;
+  let camps = 0; if (!o.grid) { const built = (S.camp.built[a.region] = S.camp.built[a.region] || []);
+    for (let guard = 0; guard < 40 && built.length < 2; guard++) { if (m.rope >= 3 && m.twig >= 6) { m.rope -= 3; m.twig -= 6; built.push([0, 1].find((i) => !built.includes(i))); camps++; }
+      else if (m.twine >= 2 && m.twig >= 1 + 6) { m.twine -= 2; m.twig -= 1; m.rope++; } else if (m.twig >= 2 + 7 && m.rock >= 1) { m.twig -= 2; m.rock -= 1; m.twine++; } else break; } }
+  a.at = o.now;
+  return { name: a.name, region: a.region, mins: Math.round(mins), capped: mins >= 480, fights, wins, fled, rests, coins, food, ate, kept, twig, rock, camps, places: Math.round(mins * 0.5) };
 }
