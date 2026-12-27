@@ -50,14 +50,16 @@ export function createCamps(api) {
     C = { trees: [], nodes: [], t: 0, uiT: 0 }; const built = state().built[rk] || [];
     for (let i = 0, tries = 0; i < 2 && tries < 80; tries++) { const q = api.spot(rnd, 5 + rnd() * 5); if (!q || api.blocked(q.x, q.z, 3.2) || api.dist(q, api.LIFT) < 12 || C.trees.some((t) => api.dist(t, q) < 16)) continue;
       const t = { i, x: q.x, z: q.z, obj: greatTree(q.x, q.z), camp: null }; api.colliders().push({ x: q.x, z: q.z, r: 1.35 }); C.trees.push(t); if (built.includes(i)) raise(t, true); i++; }
-    for (let k = 0, tries = 0; k < 23 && tries < 200; tries++) { const q = api.spot(rnd, rnd() * 10); if (!q || api.blocked(q.x, q.z, 0.6) || api.dist(q, api.LIFT) < 4) continue; const kind = k % 5 < 3 ? 'twig' : 'rock', obj = nodeMesh(kind); obj.position.set(q.x, api.height(q.x, q.z), q.z); obj.rotation.y = rnd() * 6.28; api.scene().add(obj); C.nodes.push({ kind, x: q.x, z: q.z, obj }); k++; }
+    for (let k = 0, tries = 0; k < 23 && tries < 200; tries++) { const q = api.spot(rnd, rnd() * 10); if (!q || api.blocked(q.x, q.z, 0.6) || api.dist(q, api.LIFT) < 4) continue; addNode(k % 5 < 3 ? 'twig' : 'rock', q); k++; }
     ui(); }
   function raise(t, quiet) { t.camp = campMesh(); t.camp.position.copy(t.obj.position); api.scene().add(t.camp); t.grow = quiet ? 1 : 0; t.camp.scale.setScalar(quiet ? 1 : 0.01); }
   const nearTree = (p, r = 4.2) => (C ? C.trees.find((t) => api.dist(t, p) < r) : null);
   function craft(r, quiet) { if (!can(r)) return false; pay(r); state().mats[r]++; if (!quiet) api.toast(`${MATS[r].icon} Crafted ${MATS[r].name.toLowerCase()}`, 1000); api.save(); ui(); return true; }
   function build(m, quiet) { const t = C && nearTree(m.pos); if (!t || t.camp || !can('camp')) return false; pay('camp'); const st = state(), rk = api.region(); (st.built[rk] = st.built[rk] || []).push(t.i); raise(t, false);
     api.burst(t.x, api.height(t.x, t.z) + 3.6, t.z, '#ffe9a8', 30, 4); api.feed(`🏕️ ${m.name} built a camp in the great tree! Sprouts rest and heal here`, 'grow'); if (!quiet) api.toast('🏕️ Camp built!', 1800); api.save(); ui(); return true; }
+  function addNode(kind, q) { const obj = nodeMesh(kind); obj.position.set(q.x, api.height(q.x, q.z), q.z); obj.rotation.y = Math.random() * 6.28; api.scene().add(obj); C.nodes.push({ kind, x: q.x, z: q.z, obj }); }
   function tick(dt) { if (!C) return; C.t += dt; C.uiT -= dt; const team = api.alive(), L = api.lead();
+    C.respT = (C.respT || 0) + dt; if (C.respT > 9 && C.nodes.length < 23) { C.respT = 0; const q = api.spot(Math.random, Math.random() * 10); if (q && !api.blocked(q.x, q.z, 0.6) && api.dist(q, api.LIFT) > 4) { C.drop = (C.drop || 0) + 1; addNode(C.drop % 3 === 2 ? 'rock' : 'twig', q); } }   // fallen twigs and loose rocks keep turning up
     for (let i = C.nodes.length - 1; i >= 0; i--) { const n = C.nodes[i], who = team.find((m) => Math.abs(m.pos.x - n.x) < 1.1 && Math.abs(m.pos.z - n.z) < 1.1); if (!who) continue;
       const got = n.kind === 'twig' ? 2 : 1; state().mats[n.kind] += got; api.scene().remove(n.obj); C.nodes.splice(i, 1); api.burst(n.x, api.height(n.x, n.z) + 0.4, n.z, n.kind === 'twig' ? '#c79a5a' : '#c9c9d2', 8, 1.6); api.feed(`${MATS[n.kind].icon} ${who.name} found ${got > 1 ? got + ' twigs' : 'a rock'}`); C.dirty = true; }
     for (const t of C.trees) { if (!t.camp) continue; if (t.grow < 1) { t.grow = Math.min(1, t.grow + dt * 1.4); const k = 1 - (1 - t.grow) ** 3; t.camp.scale.set(k, k, k); }
@@ -79,7 +81,7 @@ export function createCamps(api) {
     else { const u = (p.k - 0.8) / 0.2; x = bx + (sx - bx) * u; z = bz + (sz - bz) * u; y = top; if (u >= 1) m.heading += (Math.atan2(sx - t.x, sz - t.z) - m.heading) * Math.min(1, dt * 4); else m.heading = Math.atan2(sx - bx, sz - bz); }
     m.pos.set(x, y, z); m.vel.set(0, 0, 0); if (p.dir < 0 && p.k <= 0) { m.perch = null; } return p.k > 0 && p.k < 1; }
   /** a roaming Sprout crafts whatever it can and builds when it stands by a free great tree */
-  function auto(m) { if (!C) return null; while (!can('camp') && state().mats.rope < RECIPES.camp.rope && (craft('rope', true) || craft('twine', true))) { /* keep crafting */ }
+  function auto(m, limit = 2) { if (!C || C.trees.filter((t) => t.camp).length >= limit) return null; while (!can('camp') && state().mats.rope < RECIPES.camp.rope && (craft('rope', true) || craft('twine', true))) { /* keep crafting */ }
     const free = C.trees.filter((t) => !t.camp); if (free.length && can('camp')) { const t = free.sort((a, b) => api.dist(a, m.pos) - api.dist(b, m.pos))[0]; if (api.dist(t, m.pos) < 3.6) { build(m, true); return null; } return { x: t.x + 2.2, z: t.z + 2.2, why: 'camp' }; }
     if (!free.length) return null; let b = null; for (const n of C.nodes) { const d = api.dist(n, m.pos); if (d < 16 && (!b || d < b.d)) b = { d, x: n.x, z: n.z, why: 'gather' }; } return b; }
   const restSpot = (p) => { let b = null; if (C) for (const t of C.trees) if (t.camp) { const d = api.dist(t, p); if (!b || d < b.d) b = { d, x: t.x + 2.2, z: t.z + 2.2 }; } return b; };
@@ -97,5 +99,5 @@ export function createCamps(api) {
       card.addEventListener('click', (e) => { const b = e.target.closest('button[data-c]'); if (b) { const k = b.dataset.c; if (k === 'camp') { if (build(api.lead())) card.hidden = true; } else craft(k); return; } if (e.target === card || e.target.closest('.cp-x')) card.hidden = true; }); }
     card.hidden = false; ui(); }
   function finish() { if (btn) btn.hidden = true; if (card) card.hidden = true; C = null; }
-  return { setup, tick, finish, open, auto, restSpot, craft, build, up, down, perch, nearTree: (p, r) => nearTree(p, r), state: () => ({ mats: { ...state().mats }, trees: C ? C.trees.map((t) => ({ x: +t.x.toFixed(1), z: +t.z.toFixed(1), camp: !!t.camp })) : [], nodes: C ? C.nodes.length : 0 }), _C: () => C };
+  return { setup, tick, finish, open, auto, trees: () => (C ? C.trees : []), restSpot, craft, build, up, down, perch, nearTree: (p, r) => nearTree(p, r), state: () => ({ mats: { ...state().mats }, trees: C ? C.trees.map((t) => ({ x: +t.x.toFixed(1), z: +t.z.toFixed(1), camp: !!t.camp })) : [], nodes: C ? C.nodes.length : 0 }), _C: () => C };
 }

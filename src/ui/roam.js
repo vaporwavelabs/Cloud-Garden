@@ -21,7 +21,7 @@ export function createRoam(api) {
 
   function start(m) {
     const { K, G } = know(m); K.trips++; for (const k in G.cells) { G.cells[k][1] *= 0.8; if (G.cells[k][1] < 0.05) G.cells[k][1] = 0; }   // old scares fade a little each trip
-    R = { m, K, G, cur: null, curT: 0, path: null, pathT: 0, probes: [], t: 0, cellT: 0, saveT: 0, said: {}, visited: new Set(), resting: false, eatCd: 0, fightHp: null, fightF: null };
+    R = { m, K, G, cur: null, curT: 0, path: null, pathT: 0, probes: [], t: 0, cellT: 0, saveT: 0, said: {}, visited: new Set(), skip: new Set(), lootRef: null, lootT: 0, resting: false, eatCd: 0, fightHp: null, fightF: null };
     api.S().away = { key: m.key, name: m.name, region: api.region(), at: Date.now() };   // it keeps roaming while the game is closed (see awayRun)
     const nf = G.food.length, nc = Object.keys(G.cells).length;
     api.feed(K.trips > 1 && (nf || nc) ? `🧠 ${m.name} roams on its own. It remembers ${nc} places and ${nf} food spot${nf === 1 ? '' : 's'} here` : `🧠 ${m.name} roams on its own and starts learning this place`, 'grow');
@@ -99,14 +99,15 @@ export function createRoam(api) {
     const hasFood = ['leaf', 'nectar', 'tonic'].some((id) => api.bagCount(st, 'food', id) > 0);
     if ((hp < 0.4 || en < 0.2) && !hasFood) { R.resting = true; R.cur = null; const rs = api.restSpot(m.pos); api.feed(`🧠 ${m.name} is worn out and goes to rest at ${rs ? 'its tree camp' : 'the Cloud Lift'}`, 'help'); return { kind: 'rest', ...(rs || {}) }; }
     // things lying about: food first when hungry
-    const hungry = en < 0.6 || hp < 0.6; let pick = null; for (const it of E.loot) { if (it.pop < 1 || it.claim || it.ledge || it.l.k === 'quest') continue; const d = api.dist2(it, m.pos), eatable = it.l.k === 'food' || it.l.k === 'dew' || it.l.k === 'med';
+    const hungry = en < 0.6 || hp < 0.6; let pick = null; for (const it of E.loot) { if (it.pop < 1 || it.claim || it.ledge || it.l.k === 'quest' || R.skip.has(it)) continue; const d = api.dist2(it, m.pos), eatable = it.l.k === 'food' || it.l.k === 'dew' || it.l.k === 'med';
       if (d > (eatable && hungry ? 16 : 9) || (api.bagRoom(st, it.l) <= 0 && it.l.k !== 'coin')) continue; const s = d * (eatable && hungry ? 0.5 : 1) + dangerAt(it.x, it.z) * 3; if (!pick || s < pick.s) pick = { s, it }; }
+    if (pick) { if (R.lootRef !== pick.it) { R.lootRef = pick.it; R.lootT = R.t; } else if (R.t - R.lootT > 9) { R.skip.add(pick.it); pick = null; } }   // cannot get at it: leave it
     if (pick) { R.cur = null; return { kind: 'loot', ref: pick.it, x: pick.it.x, z: pick.it.z }; }
     if (R.cur && R.cur.kind === 'go' && R.curT > 0 && Math.hypot(R.cur.x - m.pos.x, R.cur.z - m.pos.z) > 1.4) return R.cur;
     if (R.cur && R.cur.spot) R.visited.add(R.cur.spot);
     if (hungry) { let b = null; for (const s of R.G.food) { if (R.visited.has(s)) continue; const d = Math.hypot(s[0] - m.pos.x, s[1] - m.pos.z) - s[2] * 1.5 + dangerAt(s[0], s[1]) * 4; if (!b || d < b.d) b = { d, s }; }
       if (b) { told(`back:${b.s[0]},${b.s[1]}`, `${m.name} is hungry and heads for a food spot it remembers`); R.cur = { kind: 'go', why: 'food', x: b.s[0], z: b.s[1], spot: b.s }; R.curT = 25; return R.cur; } }
-    { const x = api.extra && api.extra(m); if (x) { if (x.why === 'gather') told('gather', `${m.name} gathers twigs and rocks for a tree camp`); if (x.why === 'camp') told('camp', `${m.name} has enough rope and twigs and heads for a great tree to build a camp`); R.cur = { kind: 'go', why: x.why, x: x.x, z: x.z }; R.curT = 12; return R.cur; } }
+    { const x = api.extra && api.extra(m); if (x && x.kind) return x; if (x) { if (x.why === 'thicket') told('thicket', `${m.name} heads for the Rot thicket to free the wild Sprout`); if (x.why === 'warden') told('warden', `${m.name} leads the crossed Sprout to the Bark Warden`); if (x.why === 'gather') told('gather', `${m.name} gathers twigs and rocks for a tree camp`); if (x.why === 'camp') told('camp', `${m.name} has enough rope and twigs and heads for a great tree to build a camp`); R.cur = { kind: 'go', why: x.why, x: x.x, z: x.z }; R.curT = 12; return R.cur; } }
     const ex = explore(m); if (ex) { R.cur = { kind: 'go', why: 'explore', x: ex.x, z: ex.z }; R.curT = 14; return R.cur; }
     return { kind: 'rest' };
   }
