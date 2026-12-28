@@ -179,7 +179,7 @@ loadModel(loader, (window.__boot && window.__boot.islandUrl) || './floating_isla
   explore = createExplore({ game, garden, notify, labOnly: () => LAB, leaveLab: () => leaveLab(),
     onStart: () => { if (flyCam && flyCam.active()) flyCam.exit(); if (sproutView && sproutView.following()) sproutView.stop({ home: false }); assets.unload('island'); },
     onEnd: () => { last = performance.now(); if (!LAB) assets.load('island'); } });
-  { let tries = 0; const iv = setInterval(() => { if (++tries > 25) { clearInterval(iv); return; } if (!garden || !garden.list.length || !garden.list.every((s) => s.ready)) return; clearInterval(iv); try { explore.awayCheck(); } catch (e) { /* no report this time */ } }, 3000); }   // what the roaming Sprout did while the game was closed
+  { let tries = 0; const iv = setInterval(() => { if (++tries > 25) { clearInterval(iv); return; } if (!garden || !garden.list.length || !garden.list.every((s) => s.ready)) return; clearInterval(iv); try { explore.tripCheck(); explore.awayCheck(); } catch (e) { /* no report this time */ } }, 3000); }   // what the roaming Sprout did while the game was closed
   window.__explore = explore; wireUiMenu();
   profile = createProfile({ game, garden, onExplore: (sp) => { if (explore) explore.open(sp); }, onView: (sp) => { if (sproutView) sproutView.pick(sp.id); } }); window.__profile = profile;
   // Player & saves: progress is saved on this device every few seconds (and to the viewer's own storage in the preview);
